@@ -8,11 +8,13 @@ mod jobs;
 mod layout;
 mod manager;
 mod model;
+mod settings;
 mod shell;
 mod state;
 mod storage;
 mod title;
 mod transfer;
+mod tray;
 mod watch;
 mod watch_io;
 use desktop_host::{
@@ -533,6 +535,7 @@ impl App {
             26 => s.locked as u64,
             27 => s.expanded.is_some() as u64,
             28 => manager::current().map_or(0, |x| x.count()) as u64,
+            31 => s.dark as u64,
             30 => self.target.borrow().is_some() as u64,
             29 => s.custom.as_ref().map_or(0, |x| x.chars().count()) as u64,
             _ => return LRESULT(-1),
@@ -545,6 +548,11 @@ fn handle(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> Result<Option<LRESULT>> {
     let Some(owner) = manager::current() else {
         return Ok(None);
     };
+    if let Some(tray) = owner.tray.get()
+        && h == tray.hwnd()
+    {
+        return Ok(tray.handle(&owner, m, w, l));
+    }
     let Some(a) = owner.get(h) else {
         return Ok(None);
     };
@@ -566,7 +574,8 @@ fn handle(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> Result<Option<LRESULT>> {
     if matches!(m, WM_EXITSIZEMOVE | WM_QUERYENDSESSION) {
         owner.save()?;
     }
-    if a.host.handle(m, w)? {
+    // Even hidden cards must consume and disarm their pending recovery timers.
+    if (!owner.hidden.get() || m == WM_TIMER) && a.host.handle(m, w)? {
         return Ok(Some(LRESULT(0)));
     }
     let p = point(l);
@@ -769,6 +778,9 @@ fn run(paths: Vec<PathBuf>, diagnostics: bool, portable: bool) -> Result<()> {
         SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2)
             .or_else(|_| SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE))?;
     }
+    let Some(_instance) = tray::instance()? else {
+        return Ok(());
+    };
     let _ole = transfer::Ole::start()?;
     let owner = manager::Manager::start(diagnostics)?;
     let io_error = |e: std::io::Error| Error::new(E_FAIL, e.to_string());
@@ -799,6 +811,17 @@ fn run(paths: Vec<PathBuf>, diagnostics: bool, portable: bool) -> Result<()> {
     }
     for path in paths {
         owner.add(Some(path))?
+    }
+    // A persisted preference cannot enable startup. Read the current OS value.
+    owner.settings.borrow_mut().start_with_windows =
+        settings::startup(portable) == settings::Startup::On;
+    let tray = tray::Tray::new(portable)?;
+    owner
+        .tray
+        .set(tray)
+        .map_err(|_| Error::from(E_UNEXPECTED))?;
+    if let Some(tray) = owner.tray.get() {
+        tray.register()
     }
     owner.save()?;
     let result = message_loop();

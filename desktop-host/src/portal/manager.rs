@@ -7,7 +7,9 @@ pub struct Manager {
     cards: RefCell<HashMap<usize, Rc<App>>>,
     graphics: Rc<Graphics>,
     pool: jobs::Pool,
-    diagnostics: bool,
+    pub diagnostics: bool,
+    pub tray: std::cell::OnceCell<tray::Tray>,
+    pub hidden: Cell<bool>,
     pub storage: RefCell<Option<storage::Storage>>,
     pub settings: RefCell<config::Settings>,
     pub modal: Cell<bool>,
@@ -25,6 +27,8 @@ impl Manager {
             graphics: Rc::new(Graphics::new()?),
             pool: jobs::Pool::start().map_err(|e| Error::new(E_FAIL, e.to_string()))?,
             diagnostics,
+            tray: Default::default(),
+            hidden: Cell::new(false),
             storage: RefCell::default(),
             settings: RefCell::default(),
             modal: Cell::new(false),
@@ -47,6 +51,55 @@ impl Manager {
             // SAFETY: only the last card ends this thread's pump.
             unsafe { PostQuitMessage(0) }
         }
+    }
+    fn windows(&self) -> Vec<Rc<App>> {
+        self.cards.borrow().values().cloned().collect()
+    }
+    pub fn show_all(&self, visible: bool) -> Result<()> {
+        self.hidden.set(!visible);
+        for app in self.windows() {
+            if visible {
+                // SAFETY: restore only a minimized card without giving it focus.
+                unsafe {
+                    if IsIconic(app.h).as_bool() {
+                        let _ = ShowWindow(app.h, SW_SHOWNOACTIVATE);
+                    }
+                }
+                app.host.show()?;
+                app.change_layout(None, true)?;
+            } else {
+                // SAFETY: no registry borrow during synchronous visibility callbacks.
+                unsafe {
+                    let _ = ShowWindow(app.h, SW_HIDE);
+                }
+            }
+        }
+        Ok(())
+    }
+    pub fn all_locked(&self) -> bool {
+        self.cards
+            .borrow()
+            .values()
+            .all(|app| app.state.borrow().locked)
+    }
+    pub fn lock_all(&self, locked: bool) -> Result<()> {
+        for app in self.windows() {
+            app.state.borrow_mut().locked = locked;
+            app.frame.invalidate(None)?;
+        }
+        Ok(())
+    }
+    pub fn apply_theme(&self, theme: config::Theme) -> Result<()> {
+        let dark = match theme {
+            config::Theme::System => system_dark(),
+            config::Theme::Dark => true,
+            config::Theme::Light => false,
+        };
+        for app in self.windows() {
+            app.state.borrow_mut().dark = dark;
+            app.frame.invalidate(None)?;
+        }
+        Ok(())
     }
     pub fn save(&self) -> Result<()> {
         let storage = self.storage.borrow();

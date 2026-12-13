@@ -16,26 +16,7 @@ fn string(words: &mut Vec<u16>, text: &str) {
 // Standard DLGTEMPLATE followed by DWORD-aligned DLGITEMTEMPLATE records.
 // The final Vec<u32> provides alignment independent of the allocator.
 fn template(file: bool) -> Vec<u32> {
-    let style =
-        (WS_POPUP | WS_CAPTION | WS_SYSMENU).0 | (DS_MODALFRAME | DS_SETFONT | DS_CENTER) as u32;
-    let mut words = vec![
-        style as u16,
-        (style >> 16) as u16,
-        0,
-        0,
-        4,
-        0,
-        0,
-        220,
-        80,
-        0,
-        0,
-    ];
-    string(&mut words, if file { "重命名" } else { "卡片名称" });
-    words.push(9);
-    string(&mut words, "Segoe UI");
-    // Predefined classes 0x80 button, 0x81 edit, 0x82 static.
-    for (class, id, x, y, w, h, extra, text) in [
+    let controls = [
         (
             0x82,
             101,
@@ -71,7 +52,32 @@ fn template(file: bool) -> Vec<u32> {
             "确定",
         ),
         (0x80, 2, 158, 51, 52, 17, WS_TABSTOP.0, "取消"),
-    ] {
+    ];
+    build(if file { "重命名" } else { "卡片名称" }, 220, 80, &controls)
+}
+
+pub type Control<'a> = (u16, u16, u16, u16, u16, u16, u32, &'a str);
+pub fn build(caption: &str, width: u16, height: u16, controls: &[Control<'_>]) -> Vec<u32> {
+    let style =
+        (WS_POPUP | WS_CAPTION | WS_SYSMENU).0 | (DS_MODALFRAME | DS_SETFONT | DS_CENTER) as u32;
+    let mut words = vec![
+        style as u16,
+        (style >> 16) as u16,
+        0,
+        0,
+        controls.len() as u16,
+        0,
+        0,
+        width,
+        height,
+        0,
+        0,
+    ];
+    string(&mut words, caption);
+    words.push(9);
+    string(&mut words, "Segoe UI");
+    // Predefined classes 0x80 button, 0x81 edit, 0x82 static.
+    for &(class, id, x, y, w, h, extra, text) in controls {
         if words.len() % 2 != 0 {
             words.push(0)
         }
