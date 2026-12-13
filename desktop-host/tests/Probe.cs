@@ -137,7 +137,8 @@ public static class Probe {
         [FieldOffset(20)] public uint flags;
         public MouseInput(uint f){kind=0;flags=f;}
     }
-    public static bool DragCard(IntPtr card,int x,int y){
+    public static bool DragCard(IntPtr card,int x,int y){return DragTo(card,x,y,IntPtr.Zero,x+62,y+26);}
+    public static bool DragTo(IntPtr card,int x,int y,IntPtr target,int tx,int ty){
         long original;
         if(!Neutral() || !IsDesktop(GetForegroundWindow()) || !PhysicalCard(card,x,y) ||
             !GetCursorPos(out original))return false;
@@ -151,7 +152,13 @@ public static class Probe {
             down=SendInput(1,new[]{new MouseInput(2)},40)==1;
             if(!down)return false;
             System.Threading.Thread.Sleep(100);
-            if(!SetCursorPos(x+62,y+26))return false;
+            if(target!=IntPtr.Zero){
+                if(Pid(card)!=Pid(target)||!PhysicalCard(target,tx,ty))return false;
+                if(!SetCursorPos(x+14,y+8))return false;
+                System.Threading.Thread.Sleep(250);
+                if(!PhysicalCard(target,tx,ty))return false;
+            }
+            if(!SetCursorPos(tx,ty))return false;
             System.Threading.Thread.Sleep(150);
             return true;
         }finally{
@@ -159,7 +166,7 @@ public static class Probe {
             System.Threading.Thread.Sleep(50);
             long last;
             if(GetCursorPos(out last) && (((int)last==x && (int)(last>>32)==y)||
-                ((int)last==x+62 && (int)(last>>32)==y+26)))
+                ((int)last==tx && (int)(last>>32)==ty)))
                 SetCursorPos((int)original,(int)(original>>32));
         }
     }

@@ -15,7 +15,7 @@ fn string(words: &mut Vec<u16>, text: &str) {
 }
 // Standard DLGTEMPLATE followed by DWORD-aligned DLGITEMTEMPLATE records.
 // The final Vec<u32> provides alignment independent of the allocator.
-fn template() -> Vec<u32> {
+fn template(file: bool) -> Vec<u32> {
     let style =
         (WS_POPUP | WS_CAPTION | WS_SYSMENU).0 | (DS_MODALFRAME | DS_SETFONT | DS_CENTER) as u32;
     let mut words = vec![
@@ -31,12 +31,25 @@ fn template() -> Vec<u32> {
         0,
         0,
     ];
-    string(&mut words, "卡片名称");
+    string(&mut words, if file { "重命名" } else { "卡片名称" });
     words.push(9);
     string(&mut words, "Segoe UI");
     // Predefined classes 0x80 button, 0x81 edit, 0x82 static.
     for (class, id, x, y, w, h, extra, text) in [
-        (0x82, 101, 10, 8, 200, 12, 0, "留空可恢复文件夹名称"),
+        (
+            0x82,
+            101,
+            10,
+            8,
+            200,
+            12,
+            0,
+            if file {
+                "输入完整文件名（含扩展名）"
+            } else {
+                "留空可恢复文件夹名称"
+            },
+        ),
         (
             0x81,
             NAME as u16,
@@ -85,7 +98,7 @@ fn template() -> Vec<u32> {
         .map(|p| p[0] as u32 | ((p[1] as u32) << 16))
         .collect()
 }
-unsafe extern "system" fn dialog(h: HWND, m: u32, w: WPARAM, _: LPARAM) -> isize {
+unsafe extern "system" fn dialog(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> isize {
     // SAFETY: User32 owns the dialog and controls. Strings are copied synchronously.
     // No pointers from messages are dereferenced. Only the UI thread reads ANSWER.
     std::panic::catch_unwind(|| unsafe {
@@ -97,13 +110,19 @@ unsafe extern "system" fn dialog(h: HWND, m: u32, w: WPARAM, _: LPARAM) -> isize
                     let _ = EndDialog(h, -1);
                     return 0;
                 }
-                SendDlgItemMessageW(h, NAME, 0x00C5, WPARAM(80), LPARAM(0)); // EM_SETLIMITTEXT
+                SendDlgItemMessageW(
+                    h,
+                    NAME,
+                    0x00C5,
+                    WPARAM(if l.0 == 1 { 255 } else { 80 }),
+                    LPARAM(0),
+                ); // EM_SETLIMITTEXT
                 1
             }
             WM_COMMAND if w.0 as u16 == 1 => {
-                let mut buf = [0u16; 81];
+                let mut buf = [0u16; 256];
                 let n = GetDlgItemTextW(h, NAME, &mut buf) as usize;
-                ANSWER.set(Some(String::from_utf16_lossy(&buf[..n]).trim().to_owned()));
+                ANSWER.set(Some(String::from_utf16_lossy(&buf[..n])));
                 let _ = EndDialog(h, 1);
                 1
             }
@@ -117,7 +136,13 @@ unsafe extern "system" fn dialog(h: HWND, m: u32, w: WPARAM, _: LPARAM) -> isize
     .unwrap_or(0)
 }
 pub fn edit(owner: HWND, initial: String) -> Result<Option<String>> {
-    let data = template();
+    Ok(input(owner, initial, false)?.map(|s| s.trim().to_owned()))
+}
+pub fn rename(owner: HWND, initial: String) -> Result<Option<String>> {
+    input(owner, initial, true)
+}
+fn input(owner: HWND, initial: String, file: bool) -> Result<Option<String>> {
+    let data = template(file);
     ANSWER.set(Some(initial));
     // SAFETY: aligned, self-contained template lives through the entire modal
     // call. Only one editor is allowed on the UI thread at a time.
@@ -127,7 +152,7 @@ pub fn edit(owner: HWND, initial: String) -> Result<Option<String>> {
             data.as_ptr().cast(),
             Some(owner),
             Some(dialog),
-            LPARAM(0),
+            LPARAM(file as isize),
         )
     };
     let value = ANSWER.take();

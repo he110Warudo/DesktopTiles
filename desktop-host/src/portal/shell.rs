@@ -26,7 +26,7 @@ pub const RESTRICTED: u32 = FILE_ATTRIBUTE_OFFLINE.0
     | FILE_ATTRIBUTE_RECALL_ON_OPEN.0
     | FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS.0
     | FILE_ATTRIBUTE_REPARSE_POINT.0;
-fn wide(s: impl AsRef<OsStr>) -> Vec<u16> {
+pub fn wide(s: impl AsRef<OsStr>) -> Vec<u16> {
     s.as_ref().encode_wide().chain([0]).collect()
 }
 pub struct Apartment(PhantomData<Rc<()>>);

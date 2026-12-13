@@ -164,6 +164,8 @@ impl Manager {
             minimized: Cell::new(false),
             picking: Cell::new(false),
             diagnostics: self.diagnostics,
+            origin: Cell::new(POINT::default()),
+            target: RefCell::default(),
             _window: window,
         });
         self.cards.borrow_mut().insert(h.0 as usize, app.clone());

@@ -1,0 +1,16 @@
+{
+  "SHA256": "F8D6EFDB90E4FFFAA8DC477321C30044C85DDE5C228AF28CEA9C9FFF726BD273",
+  "Checks": [
+    "Two test windows",
+    "Source and destination registered for OLE",
+    "Stable foreground",
+    "No card overlap",
+    "Drag between physical hits in same test process",
+    "Same-volume move and both lists updated",
+    "Visible native file menu",
+    "Dismissal preserves item",
+    "Drop registration removed and restored with directory",
+    "Clean OLE shutdown"
+  ],
+  "Windows": "10.0.26300.0"
+}

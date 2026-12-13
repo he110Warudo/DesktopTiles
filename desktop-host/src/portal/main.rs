@@ -12,6 +12,7 @@ mod shell;
 mod state;
 mod storage;
 mod title;
+mod transfer;
 mod watch;
 mod watch_io;
 use desktop_host::{
@@ -31,8 +32,7 @@ use std::{
 use windows::{
     Win32::{
         Foundation::*,
-        Graphics::Gdi::ScreenToClient,
-        System::Com::COINIT_APARTMENTTHREADED,
+        Graphics::Gdi::{ClientToScreen, ScreenToClient},
         UI::{
             Controls::WM_MOUSELEAVE, HiDpi::*, Input::KeyboardAndMouse::*, WindowsAndMessaging::*,
         },
@@ -56,6 +56,8 @@ struct App {
     minimized: Cell<bool>,
     picking: Cell<bool>,
     diagnostics: bool,
+    origin: Cell<POINT>,
+    target: RefCell<Option<transfer::Target>>,
     _window: Window,
 }
 impl App {
@@ -130,7 +132,10 @@ impl App {
         self.picking.set(false);
         self.host.show()?;
         match result {
-            Ok(Some(dir)) => self.state.borrow_mut().bind(dir, &self.workers),
+            Ok(Some(dir)) => {
+                drop(self.target.take());
+                self.state.borrow_mut().bind(dir, &self.workers)
+            }
             Ok(None) => return Ok(()),
             Err(_) => self.state.borrow_mut().notice = Some("未能打开目录选择器"),
         }
@@ -268,9 +273,108 @@ impl App {
         }
         Ok(())
     }
+    fn refresh_drop(&self) {
+        let path = {
+            let state = self.state.borrow();
+            state.listing.as_ref().and_then(|_| state.path.clone())
+        };
+        let Some(dir) = path else {
+            drop(self.target.take());
+            return;
+        };
+        if self.target.borrow().is_some() {
+            return;
+        }
+        match transfer::Target::register(self.h, &dir) {
+            Ok(target) => {
+                if self.state.borrow().path.as_ref() == Some(&dir)
+                    && self.state.borrow().listing.is_some()
+                {
+                    *self.target.borrow_mut() = Some(target)
+                }
+            }
+            Err(_) => self.state.borrow_mut().notice = Some("无法注册拖放目标"),
+        }
+    }
+    fn shell_action(&self, p: POINT, drag: bool) -> Result<()> {
+        let Some(owner) = manager::current() else {
+            return Ok(());
+        };
+        if owner.modal.get() || self.grid().folded() {
+            return Ok(());
+        }
+        let (dir, path) = {
+            let mut state = self.state.borrow_mut();
+            if state.pending {
+                return Ok(());
+            }
+            let Some(dir) = state.path.clone() else {
+                return Ok(());
+            };
+            let path = match state.grid.hit(p) {
+                Some(Hit::Item(i)) => {
+                    let Some(entry) = state.listing.as_ref().and_then(|l| l.at(i)) else {
+                        return Ok(());
+                    };
+                    let path = dir.join(&entry.name);
+                    state.select(Some(i));
+                    state.last_click = None;
+                    Some(path)
+                }
+                Some(Hit::Empty | Hit::Choose | Hit::Folder)
+                    if !drag && state.listing.is_some() =>
+                {
+                    None
+                }
+                _ => return Ok(()),
+            };
+            (dir, path)
+        };
+        self.frame.invalidate(None)?;
+        owner.modal.set(true);
+        self.picking.set(true);
+        let result = (|| -> Result<()> {
+            shell::validate_directory(&dir).map_err(|_| Error::from(E_ACCESSDENIED))?;
+            let mut screen = p;
+            // SAFETY: User32 converts a copied point on this live UI window.
+            unsafe {
+                ClientToScreen(self.h, &mut screen).ok()?;
+            }
+            if let Some(path) = path {
+                if drag {
+                    transfer::drag(self.h, &[path])
+                } else {
+                    transfer::context(self.h, &[path], screen)
+                }
+            } else {
+                let popup = transfer::Popup::new()?;
+                popup.add(1, "粘贴到此文件夹", false)?;
+                if popup.show(self.h, screen) == 1 {
+                    shell::validate_directory(&dir).map_err(|_| Error::from(E_ACCESSDENIED))?;
+                    transfer::paste(self.h, &dir)?;
+                }
+                Ok(())
+            }
+        })();
+        self.picking.set(false);
+        owner.modal.set(false);
+        self.host.show()?;
+        if let Err(e) = result {
+            self.state.borrow_mut().notice = Some(if e.code() == ERROR_CANCELLED.to_hresult() {
+                "操作已取消"
+            } else if e.code() == ERROR_ALREADY_EXISTS.to_hresult() {
+                "同名项目已存在，未覆盖"
+            } else {
+                "操作未完成，请检查名称、位置或权限"
+            });
+            self.frame.invalidate(None)?;
+        }
+        Ok(())
+    }
     fn down(&self, p: POINT) -> Result<()> {
         let grid = self.grid();
         let hit = grid.hit(p);
+        self.origin.set(p);
         self.pressed.set(hit);
         // SAFETY: capture is limited to the UI's own button gesture.
         unsafe {
@@ -333,7 +437,10 @@ impl App {
                     };
                     let old_count = s.grid.count;
                     s.install(result, &self.workers);
-                    if s.expanded.is_some() && (old_count == 0) == (s.grid.count == 0) {
+                    let hidden = s.expanded.is_some() && (old_count == 0) == (s.grid.count == 0);
+                    drop(s);
+                    self.refresh_drop();
+                    if hidden {
                         return Ok(());
                     }
                     self.pressed.set(None);
@@ -426,6 +533,7 @@ impl App {
             26 => s.locked as u64,
             27 => s.expanded.is_some() as u64,
             28 => manager::current().map_or(0, |x| x.count()) as u64,
+            30 => self.target.borrow().is_some() as u64,
             29 => s.custom.as_ref().map_or(0, |x| x.chars().count()) as u64,
             _ => return LRESULT(-1),
         };
@@ -440,6 +548,9 @@ fn handle(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> Result<Option<LRESULT>> {
     let Some(a) = owner.get(h) else {
         return Ok(None);
     };
+    if let Some(value) = transfer::forward(h, m, w, l) {
+        return Ok(Some(value));
+    }
     if matches!(m, WM_CLOSE | WM_DESTROY) {
         if m == WM_DESTROY || !a.picking.get() {
             if owner.count() == 1 {
@@ -499,7 +610,25 @@ fn handle(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> Result<Option<LRESULT>> {
                 y: px(MAX.1, dpi).min(4096),
             };
         }
+        WM_RBUTTONUP => a.shell_action(p, false)?,
         WM_MOUSEMOVE => {
+            let origin = a.origin.get();
+            if w.0 & 1 != 0 && matches!(a.pressed.get(), Some(Hit::Item(_))) {
+                // SAFETY: system-defined physical drag thresholds. Release our own
+                // capture before entering the Shell's nested OLE message loop.
+                unsafe {
+                    if (p.x - origin.x).abs() >= GetSystemMetrics(SM_CXDRAG)
+                        || (p.y - origin.y).abs() >= GetSystemMetrics(SM_CYDRAG)
+                    {
+                        a.pressed.set(None);
+                        if GetCapture() == h {
+                            ReleaseCapture()?
+                        }
+                        a.shell_action(origin, true)?;
+                        return Ok(Some(LRESULT(0)));
+                    }
+                }
+            }
             let grid = a.grid();
             if let Some(offset) = a.drag.get() {
                 a.scroll_to(grid.row_at(grid.point(p).1, offset))?;
@@ -516,11 +645,15 @@ fn handle(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> Result<Option<LRESULT>> {
             }
         }
         WM_NCLBUTTONDOWN => {
-            a.host.reveal()?;
+            // An inaccessible neighbouring HWND can reject a cosmetic reorder.
+            // Keep the current Z-order and deliver the user's click regardless.
+            let _ = a.host.reveal();
             return Ok(None);
         }
         WM_LBUTTONDOWN => {
-            a.host.reveal()?;
+            // An inaccessible neighbouring HWND can reject a cosmetic reorder.
+            // Keep the current Z-order and deliver the user's click regardless.
+            let _ = a.host.reveal();
             a.down(p)?
         }
         WM_LBUTTONUP => a.up(p)?,
@@ -636,7 +769,7 @@ fn run(paths: Vec<PathBuf>, diagnostics: bool, portable: bool) -> Result<()> {
         SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2)
             .or_else(|_| SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE))?;
     }
-    let _com = shell::Apartment::start(COINIT_APARTMENTTHREADED)?;
+    let _ole = transfer::Ole::start()?;
     let owner = manager::Manager::start(diagnostics)?;
     let io_error = |e: std::io::Error| Error::new(E_FAIL, e.to_string());
     if portable || (!diagnostics && paths.is_empty()) {
