@@ -1,6 +1,6 @@
 # DesktopTiles
 
-**分阶段版本位于 `desktop-host` 包，当前为 [Phase 4 多卡片及布局管理](desktop-host/CARDS.md)。** 运行 `dist/phase4/DesktopTiles.exe` 后返回桌面，点击“选择文件夹”。也可在仓库根目录执行 `cargo run --manifest-path desktop-host/Cargo.toml --locked --release --bin DesktopTiles`。右下角加号新建卡片，左上角文件夹切换绑定。每张卡片独立管理名称、位置、尺寸、锁定、折叠、视图和排序。关闭卡片保留文件，退出后不保存布局。
+**分阶段版本位于 `desktop-host` 包，当前为 [Phase 5 配置持久化](desktop-host/CONFIG.md)。** 运行 `dist/phase5/DesktopTiles.exe` 后返回桌面，点击“选择文件夹”。也可在仓库根目录执行 `cargo run --manifest-path desktop-host/Cargo.toml --locked --release --bin DesktopTiles`。右下角加号新建卡片，左上角文件夹切换绑定。每张卡片独立管理名称、位置、尺寸、锁定、折叠、视图和排序。底部电源按钮保存并退出，重启自动恢复。[多卡片操作](desktop-host/CARDS.md) 见前一阶段。旧预览版与新版本请勿同时使用同一配置，独立试用可传入 `--portable`。
 
 [Phase 0 桌面集成验证](desktop-host/README.md) 与 [Phase 1 原生渲染验证](desktop-host/RENDERING.md) 仍可单独构建。[Phase 2 目录映射](desktop-host/PORTAL.md) 和 [Phase 3 目录监听](desktop-host/WATCHING.md) 保留各自的实测结果。各阶段记录只适用于对应的构建。根目录原有的 `Cargo.toml` 和 `dist/DesktopTiles.exe` 对应下方的预览版。
 

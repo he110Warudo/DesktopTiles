@@ -27,8 +27,17 @@ pub fn draw(c: &Canvas, g: &Graphics, s: &mut State) {
     let tint = |a| D2D1_COLOR_F { a, ..accent };
     let rule = color(pair(0x365679, 0xc3ddfa), 0.16);
     let outer = rect(1., 1., w - 2., h - 2.);
-    c.fill(outer, 16., color(pair(0xf7fbff, 0x142336), 0.94));
-    c.outline(outer, 16., color(pair(0x59779b, 0xd4edff), 0.44), 1.);
+    let style = &s.saved.appearance;
+    let radius = style.corner_radius as f32;
+    c.fill(
+        outer,
+        radius,
+        color(
+            style.color.unwrap_or(pair(0xf7fbff, 0x142336)),
+            style.opacity,
+        ),
+    );
+    c.outline(outer, radius, color(pair(0x59779b, 0xd4edff), 0.44), 1.);
     let line = 96. / grid.dpi as f32;
     if !grid.folded() {
         for y in [56., h - FOOT + 2.] {
@@ -107,6 +116,7 @@ pub fn draw(c: &Canvas, g: &Graphics, s: &mut State) {
         (Hit::View, if grid.list { "\u{e80a}" } else { "\u{ea37}" }),
         (Hit::Lock, if s.locked { "\u{e72e}" } else { "\u{e785}" }),
         (Hit::Edit, "\u{e70f}"),
+        (Hit::Exit, "\u{e7e8}"),
         (Hit::Add, "\u{e710}"),
     ] {
         let r = grid.button(hit);
@@ -136,7 +146,10 @@ pub fn draw(c: &Canvas, g: &Graphics, s: &mut State) {
             let image = if grid.list {
                 rect(tile.left + 9., cy - 13., 26., 26.)
             } else {
-                rect(cx - 23., cy - 35., 46., 46.)
+                {
+                    let side = (style.icon_size as f32).min(52.);
+                    rect(cx - side / 2., cy - 12. - side / 2., side, side)
+                }
             };
             let ok = s
                 .pictures
@@ -257,6 +270,7 @@ pub fn draw(c: &Canvas, g: &Graphics, s: &mut State) {
                     "切换到列表"
                 }
             }
+            Some(Hit::Exit) => "退出全部卡片",
             Some(Hit::Add) => "新建卡片",
             Some(Hit::Edit) => "修改卡片名称",
             Some(Hit::Lock) => {
@@ -301,5 +315,5 @@ pub fn draw(c: &Canvas, g: &Graphics, s: &mut State) {
     } else {
         "仅支持本地文件夹".into()
     };
-    c.text(&label, &g.label, rect(20., h - 38., w - 162., 34.), dim);
+    c.text(&label, &g.label, rect(20., h - 38., w - 214., 34.), dim);
 }

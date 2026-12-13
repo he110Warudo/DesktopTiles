@@ -22,6 +22,7 @@ required-features = ["portal"]
 [features]
 default = ["portal"]
 portal = [
+    "dep:serde", "dep:serde_json",
     "renderer",
     "windows/Win32_Graphics_Imaging",
     "windows/Win32_Storage_FileSystem",
@@ -42,6 +43,8 @@ renderer = [
 ]
 
 [dependencies]
+serde = { version = "1", features = ["derive"], optional = true }
+serde_json = { version = "1", optional = true }
 windows = { version = "0.101", default-features = false, features = [
     "Win32_Foundation",
     "Win32_Graphics_Gdi",

@@ -8,6 +8,8 @@ pub struct Manager {
     graphics: Rc<Graphics>,
     pool: jobs::Pool,
     diagnostics: bool,
+    pub storage: RefCell<Option<storage::Storage>>,
+    pub settings: RefCell<config::Settings>,
     pub modal: Cell<bool>,
 }
 thread_local! {
@@ -23,6 +25,8 @@ impl Manager {
             graphics: Rc::new(Graphics::new()?),
             pool: jobs::Pool::start().map_err(|e| Error::new(E_FAIL, e.to_string()))?,
             diagnostics,
+            storage: RefCell::default(),
+            settings: RefCell::default(),
             modal: Cell::new(false),
         });
         CURRENT.with(|slot| *slot.borrow_mut() = Rc::downgrade(&owner));
@@ -44,7 +48,49 @@ impl Manager {
             unsafe { PostQuitMessage(0) }
         }
     }
+    pub fn save(&self) -> Result<()> {
+        let storage = self.storage.borrow();
+        let Some(writer) = storage.as_ref() else {
+            return Ok(());
+        };
+        let mut cfg = config::Config {
+            settings: self.settings.borrow().clone(),
+            ..Default::default()
+        };
+        let cards: Vec<_> = self.cards.borrow().values().cloned().collect();
+        for app in cards {
+            let mut w = app.state.borrow().saved.clone();
+            // SAFETY: read the minimized state of this owned card. Its icon
+            // coordinates are not a valid restore position.
+            if !unsafe { IsIconic(app.h) }.as_bool() {
+                w.collapsed = app.state.borrow().expanded.is_some();
+                display::remember(app.h, &mut w)?;
+            }
+            let mut s = app.state.borrow_mut();
+            w.path = s.path.clone().unwrap_or_default();
+            w.title = s.custom.clone().unwrap_or_default();
+            w.locked = s.locked;
+            w.view = if s.grid.list {
+                config::View::List
+            } else {
+                config::View::Grid
+            };
+            w.sort.field = match s.sort {
+                model::Sort::Name => config::Field::Name,
+                model::Sort::Size => config::Field::Size,
+                model::Sort::Modified => config::Field::Modified,
+            };
+            w.sort.ascending = s.sort == model::Sort::Name;
+            s.saved = w.clone();
+            cfg.widgets.push(w);
+        }
+        cfg.widgets.sort_by(|a, b| a.id.cmp(&b.id));
+        writer.submit(cfg)
+    }
     pub fn add(&self, path: Option<PathBuf>) -> Result<()> {
+        self.create(path, None)
+    }
+    pub fn create(&self, path: Option<PathBuf>, saved: Option<config::Widget>) -> Result<()> {
         let handles: Vec<_> = self.cards.borrow().values().map(|a| a.h).collect();
         let mut occupied = Vec::new();
         let mut work = RECT::default();
@@ -67,7 +113,11 @@ impl Manager {
                 CLASS,
                 TITLE,
                 Some(procedure),
-                placement(work, &occupied, GetDpiForSystem().max(96)),
+                if let Some(w) = &saved {
+                    display::restore(w)?.native()
+                } else {
+                    placement(work, &occupied, GetDpiForSystem().max(96))
+                },
                 WS_EX_LAYERED,
                 CS_DBLCLKS,
             )?
@@ -79,7 +129,29 @@ impl Manager {
             return Err(E_FAIL.into());
         }
         let frame = Frame::new(h);
-        let state = State::new(frame.size()?, dpi, system_dark());
+        let mut state = State::new(
+            frame.size()?,
+            dpi,
+            match self.settings.borrow().theme {
+                config::Theme::System => system_dark(),
+                config::Theme::Dark => true,
+                config::Theme::Light => false,
+            },
+        );
+        if let Some(w) = saved {
+            state.custom = (!w.title.is_empty()).then(|| w.title.clone());
+            state.locked = w.locked;
+            state.grid.list = w.view == config::View::List;
+            state.sort = match w.sort.field {
+                config::Field::Size => model::Sort::Size,
+                config::Field::Modified => model::Sort::Modified,
+                _ => model::Sort::Name,
+            };
+            state.expanded = w.collapsed.then(|| (px(w.size.height, dpi), dpi));
+            state.saved = w;
+        } else {
+            state.saved = config::Widget::folder(PathBuf::new(), self.count());
+        }
         let app = Rc::new(App {
             h,
             host: DesktopHost::attach(h, Strategy::Anchor)?,

@@ -1,6 +1,6 @@
 # DesktopTiles · Phase 0 桌面集成验证
 
-当前应用的运行与测试说明见 [Phase 4 多卡片及布局管理](CARDS.md)。另见 [Phase 3 事件驱动目录监听](WATCHING.md)。本页保留 GDI 对照程序和实验记录。另见 [Phase 1 原生渲染](RENDERING.md) 和 [Phase 2 目录映射](PORTAL.md)。
+最新版本见 [Phase 5 配置持久化](CONFIG.md)。多卡片版本见 [Phase 4 多卡片及布局管理](CARDS.md)。另见 [Phase 3 事件驱动目录监听](WATCHING.md)。本页保留 GDI 对照程序和实验记录。另见 [Phase 1 原生渲染](RENDERING.md) 和 [Phase 2 目录映射](PORTAL.md)。
 
 **建议下一阶段沿用独立 HWND，按事件定位到桌面宿主上方。** Windows 11 build 26300 的实测表明，仅用 HWND_BOTTOM 时，Win+D 后卡片会落在 Progman 后面。采用桌面锚定方案后，卡片保持可见，可拖动，退出显示桌面后回到前台应用下方。这个结论限定于本次实测的系统与场景。
 

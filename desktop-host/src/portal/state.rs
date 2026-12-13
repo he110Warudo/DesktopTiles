@@ -14,6 +14,7 @@ pub struct Picture {
     pub pixels: Arc<Pixels>,
 }
 pub struct State {
+    pub saved: crate::config::Widget,
     pub custom: Option<String>,
     pub locked: bool,
     pub expanded: Option<(i32, u32)>,
@@ -40,6 +41,7 @@ pub struct State {
 impl State {
     pub fn new(size: SIZE, dpi: u32, dark: bool) -> Self {
         Self {
+            saved: Default::default(),
             custom: None,
             locked: false,
             expanded: None,

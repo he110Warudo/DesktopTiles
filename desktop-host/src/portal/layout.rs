@@ -24,6 +24,7 @@ pub fn contains(r: D2D_RECT_F, x: f32, y: f32) -> bool {
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Hit {
+    Exit,
     Add,
     Edit,
     Lock,
@@ -135,6 +136,7 @@ impl Grid {
             Hit::View => rect(self.width - 153., self.height - 36., 32., 28.),
             Hit::Lock => rect(self.width - 118., self.height - 36., 32., 28.),
             Hit::Edit => rect(self.width - 83., self.height - 36., 32., 28.),
+            Hit::Exit => rect(self.width - 188., self.height - 36., 32., 28.),
             Hit::Add => rect(self.width - 48., self.height - 36., 32., 28.),
             Hit::Folder => rect(14., 11., 38., 36.),
             Hit::Sort => rect(self.width - 153., 13., 70., 32.),
@@ -168,7 +170,7 @@ impl Grid {
         if self.folded() || y < TOP - 4. {
             return None;
         }
-        for hit in [Hit::View, Hit::Lock, Hit::Edit, Hit::Add] {
+        for hit in [Hit::Exit, Hit::View, Hit::Lock, Hit::Edit, Hit::Add] {
             if contains(self.button(hit), x, y) {
                 return Some(hit);
             }
@@ -223,7 +225,14 @@ mod tests {
             let list = Grid::with_view(size, dpi, 50, 0, true);
             assert_eq!(list.cols, 1);
             assert_eq!(list.visible(), 0..3);
-            for hit in [Hit::View, Hit::Lock, Hit::Edit, Hit::Add, Hit::Fold] {
+            for hit in [
+                Hit::Exit,
+                Hit::View,
+                Hit::Lock,
+                Hit::Edit,
+                Hit::Add,
+                Hit::Fold,
+            ] {
                 let r = list.button(hit);
                 assert_eq!(
                     list.hit(POINT {

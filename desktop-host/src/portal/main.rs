@@ -1,6 +1,8 @@
 #![windows_subsystem = "windows"]
 
 mod card;
+mod config;
+mod display;
 mod index;
 mod jobs;
 mod layout;
@@ -8,6 +10,7 @@ mod manager;
 mod model;
 mod shell;
 mod state;
+mod storage;
 mod title;
 mod watch;
 mod watch_io;
@@ -141,7 +144,18 @@ impl App {
             return self.pick();
         }
         match hit {
+            Hit::Exit => {
+                if !owner.modal.get() {
+                    owner.save()?;
+                    // SAFETY: exit this thread's pump with all cards still registered.
+                    unsafe { PostQuitMessage(0) }
+                }
+                return Ok(());
+            }
             Hit::Close => {
+                if owner.count() == 1 {
+                    owner.save()?;
+                }
                 if !self.picking.get() {
                     owner.remove(self.h)
                 }
@@ -289,6 +303,22 @@ impl App {
             && Some(hit) == self.grid().hit(p)
         {
             self.click(hit)?;
+            if matches!(
+                hit,
+                Hit::Add
+                    | Hit::Close
+                    | Hit::Edit
+                    | Hit::Folder
+                    | Hit::Choose
+                    | Hit::Sort
+                    | Hit::Lock
+                    | Hit::View
+                    | Hit::Fold
+            ) && let Some(owner) = manager::current()
+                && owner.count() > 0
+            {
+                owner.save()?;
+            }
         }
         Ok(())
     }
@@ -412,9 +442,18 @@ fn handle(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> Result<Option<LRESULT>> {
     };
     if matches!(m, WM_CLOSE | WM_DESTROY) {
         if m == WM_DESTROY || !a.picking.get() {
-            owner.remove(h)
+            if owner.count() == 1 {
+                owner.save()?;
+            }
+            owner.remove(h);
+            if owner.count() > 0 {
+                owner.save()?;
+            }
         }
         return Ok(Some(LRESULT(0)));
+    }
+    if matches!(m, WM_EXITSIZEMOVE | WM_QUERYENDSESSION) {
+        owner.save()?;
     }
     if a.host.handle(m, w)? {
         return Ok(Some(LRESULT(0)));
@@ -556,6 +595,9 @@ fn handle(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> Result<Option<LRESULT>> {
             return Ok(None);
         }
         WM_THEMECHANGED | WM_SETTINGCHANGE => {
+            if owner.settings.borrow().theme != config::Theme::System {
+                return Ok(None);
+            }
             let dark = system_dark();
             if a.state.borrow().dark != dark {
                 a.state.borrow_mut().dark = dark;
@@ -577,14 +619,18 @@ unsafe extern "system" fn procedure(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LR
             // SAFETY: untouched arguments of a live User32 callback.
             unsafe { DefWindowProcW(h, m, w, l) }
         }
-        _ => {
+        failure => {
+            if let Ok(Err(e)) = failure {
+                use std::io::Write;
+                let _ = writeln!(std::io::stderr(), "message {m:x}: {e:?}");
+            }
             // SAFETY: never unwind across the ABI. Exit to release the UI's resources.
             unsafe { PostQuitMessage(1) }
             LRESULT(0)
         }
     }
 }
-fn run(paths: Vec<PathBuf>, diagnostics: bool) -> Result<()> {
+fn run(paths: Vec<PathBuf>, diagnostics: bool, portable: bool) -> Result<()> {
     // SAFETY: set awareness before the first HWND and before initializing Shell.
     unsafe {
         SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2)
@@ -592,25 +638,56 @@ fn run(paths: Vec<PathBuf>, diagnostics: bool) -> Result<()> {
     }
     let _com = shell::Apartment::start(COINIT_APARTMENTTHREADED)?;
     let owner = manager::Manager::start(diagnostics)?;
-    if paths.is_empty() {
+    let io_error = |e: std::io::Error| Error::new(E_FAIL, e.to_string());
+    if portable || (!diagnostics && paths.is_empty()) {
+        let (writer, cfg, recovered) =
+            storage::Storage::start(storage::location(portable).map_err(io_error)?)
+                .map_err(io_error)?;
+        *owner.settings.borrow_mut() = cfg.settings;
+        for w in cfg.widgets {
+            let path = (!w.path.as_os_str().is_empty()).then(|| w.path.clone());
+            owner.create(path, Some(w))?;
+        }
+        *owner.storage.borrow_mut() = Some(writer);
+        if recovered && !diagnostics {
+            // SAFETY: static strings, synchronous recovery notice.
+            unsafe {
+                MessageBoxW(
+                    None,
+                    w!("配置缺失或损坏，已从备份或默认布局恢复。"),
+                    TITLE,
+                    MB_OK | MB_ICONWARNING,
+                );
+            }
+        }
+    }
+    if paths.is_empty() && owner.count() == 0 {
         owner.add(None)?
     }
     for path in paths {
         owner.add(Some(path))?
     }
-    message_loop()
+    owner.save()?;
+    let result = message_loop();
+    if let Some(writer) = owner.storage.take() {
+        writer.finish().map_err(io_error)?
+    }
+    result
 }
 fn main() {
+    let mut portable = false;
     let mut diagnostics = false;
     let mut paths = Vec::new();
     for arg in std::env::args_os().skip(1) {
-        if arg == "--diagnostics" {
+        if arg == "--portable" {
+            portable = true
+        } else if arg == "--diagnostics" {
             diagnostics = true
         } else {
             paths.push(PathBuf::from(arg))
         }
     }
-    if let Err(e) = run(paths, diagnostics) {
+    if let Err(e) = run(paths, diagnostics, portable) {
         if !diagnostics {
             let msg: Vec<u16> = format!("DesktopTiles 未能运行\n{e}\0")
                 .encode_utf16()
