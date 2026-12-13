@@ -101,6 +101,31 @@ impl Manager {
         }
         Ok(())
     }
+    pub fn recover(&self, resume: bool) {
+        let apps = self.windows();
+        if resume && let Some(app) = apps.first() {
+            app.workers.files.volumes_changed();
+        }
+        for app in apps {
+            if app.moving.get() {
+                continue;
+            }
+            let mut config = app.state.borrow().saved.clone();
+            config.collapsed = app.state.borrow().expanded.is_some();
+            // SAFETY: query owned window without retaining any mutable state.
+            if unsafe { IsIconic(app.h) }.as_bool() {
+                app.pending_layout.set(true);
+                continue;
+            }
+            if let Ok(r) = display::restore(&config) {
+                let _ = display::place(app.h, r);
+            }
+            if !self.hidden.get() {
+                let _ = app.host.show();
+                let _ = app.change_layout(Some(display::dpi(app.h)), resume);
+            }
+        }
+    }
     pub fn save(&self) -> Result<()> {
         let storage = self.storage.borrow();
         let Some(writer) = storage.as_ref() else {
@@ -113,13 +138,10 @@ impl Manager {
         let cards: Vec<_> = self.cards.borrow().values().cloned().collect();
         for app in cards {
             let mut w = app.state.borrow().saved.clone();
-            // SAFETY: read the minimized state of this owned card. Its icon
-            // coordinates are not a valid restore position.
-            if !unsafe { IsIconic(app.h) }.as_bool() {
-                w.collapsed = app.state.borrow().expanded.is_some();
-                display::remember(app.h, &mut w)?;
-            }
+            // Only an explicit user move/resize commits a new monitor. A
+            // temporary fallback after unplug must not replace the home screen.
             let mut s = app.state.borrow_mut();
+            w.collapsed = s.expanded.is_some();
             w.path = s.path.clone().unwrap_or_default();
             w.title = s.custom.clone().unwrap_or_default();
             w.locked = s.locked;
@@ -205,7 +227,12 @@ impl Manager {
         } else {
             state.saved = config::Widget::folder(PathBuf::new(), self.count());
         }
+        if state.saved.monitor.id.is_none() && state.saved.monitor.interface.is_none() {
+            display::remember(h, &mut state.saved)?;
+        }
         let app = Rc::new(App {
+            moving: Cell::new(false),
+            pending_layout: Cell::new(false),
             h,
             host: DesktopHost::attach(h, Strategy::Anchor)?,
             workers: self.pool.connect(h),

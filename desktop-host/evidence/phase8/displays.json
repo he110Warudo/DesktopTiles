@@ -1,0 +1,60 @@
+{
+  "SHA256": "6C7B6340CFE46484DECF480FF71220CC1F6B446B6201336EE6CADEF3B9E8B6F2",
+  "Screens": [
+    {
+      "Dpi": 120,
+      "Bounds": [
+        120,
+        90,
+        710,
+        590
+      ],
+      "Work": {
+        "X": 0,
+        "Y": 0,
+        "R": 2560,
+        "B": 1380
+      }
+    },
+    {
+      "Dpi": 144,
+      "Bounds": [
+        -2440,
+        90,
+        -1732,
+        690
+      ],
+      "Work": {
+        "X": -2560,
+        "Y": 0,
+        "R": 0,
+        "B": 1528
+      }
+    }
+  ],
+  "OnCurrentVirtualDesktop": 1,
+  "Checks": [
+    "Per-monitor V2",
+    "WTS registered",
+    "Move to \\\\.\\DISPLAY2",
+    "Physical size at 120 DPI",
+    "Inside work area",
+    "Saved device and work origin",
+    "Move to \\\\.\\DISPLAY1",
+    "Physical size at 144 DPI",
+    "Inside work area",
+    "Saved device and work origin",
+    "Clean exit",
+    "Restore on last screen",
+    "Displace test window",
+    "Recover after synthetic topology change",
+    "Synthetic unlock still suspended",
+    "Synthetic resume",
+    "Hidden after simulated TaskbarCreated",
+    "Borderless fullscreen test window",
+    "Fullscreen window remains above card",
+    "Win+D desktop and visible card",
+    "No repeated recovery",
+    "Clean exit"
+  ]
+}

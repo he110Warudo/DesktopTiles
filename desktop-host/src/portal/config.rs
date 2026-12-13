@@ -102,6 +102,8 @@ impl Default for Size {
 #[derive(Default, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Monitor {
+    pub interface: Option<String>,
+    pub origin: Option<Position>,
     pub id: Option<String>,
     pub dpi: u32,
 }

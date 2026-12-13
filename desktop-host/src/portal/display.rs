@@ -70,8 +70,40 @@ fn display(m: HMONITOR) -> Result<(Monitor, Rect)> {
     }
     let r = info.monitorInfo.rcWork;
     let name = String::from_utf16_lossy(&info.szDevice);
+    if r.right <= r.left || r.bottom <= r.top {
+        return Err(E_FAIL.into());
+    }
+    let mut device = DISPLAY_DEVICEW {
+        cb: size_of::<DISPLAY_DEVICEW>() as u32,
+        ..Default::default()
+    };
+    // SAFETY: device name comes from the initialized MONITORINFOEXW. Only
+    // a local copy of the interface path is retained, never an HMONITOR.
+    let found = unsafe {
+        EnumDisplayDevicesW(
+            PCWSTR(info.szDevice.as_ptr()),
+            0,
+            &mut device,
+            EDD_GET_DEVICE_INTERFACE_NAME,
+        )
+    }
+    .as_bool();
+    let interface = if found && device.DeviceID[0] != 0 {
+        Some(
+            String::from_utf16_lossy(&device.DeviceID)
+                .trim_end_matches('\0')
+                .to_owned(),
+        )
+    } else {
+        None
+    };
     Ok((
         Monitor {
+            interface,
+            origin: Some(Position {
+                x: r.left,
+                y: r.top,
+            }),
             id: Some(name.trim_end_matches('\0').into()),
             dpi: x.max(96),
         },
@@ -93,6 +125,40 @@ unsafe extern "system" fn collect(m: HMONITOR, _: HDC, _: *mut RECT, data: LPARA
     })
     .unwrap_or(FALSE)
 }
+type Screen = (Monitor, Rect);
+
+fn choose<'a>(saved: &Monitor, screens: &'a [Screen]) -> Option<&'a Screen> {
+    if let Some(id) = saved.interface.as_ref() {
+        return screens
+            .iter()
+            .find(|(m, _)| m.interface.as_ref() == Some(id));
+    }
+    screens
+        .iter()
+        .find(|(m, _)| saved.id.is_some() && saved.id == m.id)
+}
+fn target(w: &Widget, (screen, work): &Screen) -> Rect {
+    // Keep physical coordinates exact on an unchanged display. For a moved
+    // work area scale the offset, never the signed virtual desktop origin.
+    let mut p = w.position;
+    if let Some(old) = w.monitor.origin
+        && w.monitor.dpi != 0
+    {
+        let offset = |pos: i32, origin: i32, start: i32| {
+            let delta = (pos as f64 - origin as f64) * screen.dpi as f64 / w.monitor.dpi as f64;
+            start.saturating_add(delta.round() as i32)
+        };
+        p.x = offset(p.x, old.x, work.x);
+        p.y = offset(p.y, old.y, work.y);
+    }
+    Rect {
+        x: p.x,
+        y: p.y,
+        w: px(w.size.width, screen.dpi),
+        h: px(if w.collapsed { HEADER } else { w.size.height }, screen.dpi),
+    }
+    .fit(*work)
+}
 pub fn restore(w: &Widget) -> Result<Rect> {
     let mut screens: Vec<(Monitor, Rect)> = Vec::new();
     let p = POINT {
@@ -109,27 +175,40 @@ pub fn restore(w: &Widget) -> Result<Rect> {
         );
         MonitorFromPoint(p, MONITOR_DEFAULTTONEAREST)
     };
-    let (m, r) = match screens.into_iter().find(|(m, _)| m.id == w.monitor.id) {
-        Some(info) => info,
-        None => display(nearest)?,
-    };
-    Ok(Rect {
-        x: p.x,
-        y: p.y,
-        w: px(w.size.width, m.dpi),
-        h: px(if w.collapsed { HEADER } else { w.size.height }, m.dpi),
+    if let Some(screen) = choose(&w.monitor, &screens) {
+        Ok(target(w, screen))
+    } else {
+        Ok(target(w, &display(nearest)?))
     }
-    .fit(r))
+}
+pub fn place(h: HWND, r: Rect) -> Result<()> {
+    if bounds(h)? != r {
+        // SAFETY: only change our own popup's geometry. WM_DPICHANGED may
+        // re-enter the window procedure, so no registry borrow is held here.
+        unsafe {
+            SetWindowPos(
+                h,
+                None,
+                r.x,
+                r.y,
+                r.w,
+                r.h,
+                SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOOWNERZORDER,
+            )?
+        }
+    }
+    Ok(())
 }
 pub fn remember(h: HWND, w: &mut Widget) -> Result<()> {
     let r = bounds(h)?;
     // SAFETY: monitor handle is borrowed from the OS.
-    let (m, _) = display(unsafe { MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST) })?;
+    let (mut m, _) = display(unsafe { MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST) })?;
+    m.dpi = dpi(h);
     w.monitor = m;
     w.position = Position { x: r.x, y: r.y };
-    w.size.width = dip(r.w, dpi(h));
+    w.size.width = dip(r.w, w.monitor.dpi);
     if !w.collapsed {
-        w.size.height = dip(r.h, dpi(h));
+        w.size.height = dip(r.h, w.monitor.dpi);
     }
     w.normalize();
     Ok(())
@@ -161,4 +240,56 @@ fn negative_origin_and_removed_display() {
         area
     );
     assert_eq!(dip(px(472, 144), 144), 472);
+}
+#[test]
+fn reconnect_by_interface_after_renumber_and_scale() {
+    let old = Monitor {
+        id: Some("DISPLAY1".into()),
+        interface: Some("panel".into()),
+        dpi: 144,
+        origin: Some(Position { x: -2400, y: 0 }),
+    };
+    let mut w = Widget {
+        monitor: old,
+        position: Position { x: -2250, y: 300 },
+        ..Default::default()
+    };
+    let fallback = (
+        Monitor {
+            id: Some("DISPLAY1".into()),
+            dpi: 96,
+            ..Default::default()
+        },
+        Rect {
+            x: 0,
+            y: 0,
+            w: 1920,
+            h: 1080,
+        },
+    );
+    let restored = (
+        Monitor {
+            id: Some("DISPLAY3".into()),
+            interface: Some("panel".into()),
+            dpi: 120,
+            ..Default::default()
+        },
+        Rect {
+            x: 1920,
+            y: -200,
+            w: 1600,
+            h: 900,
+        },
+    );
+    let screens = [fallback, restored];
+    assert!(choose(&w.monitor, &screens[..1]).is_none());
+    let temporary = target(&w, &screens[0]);
+    assert_eq!((temporary.x, temporary.y), (100, 200));
+    let selected = choose(&w.monitor, &screens).unwrap();
+    let next = target(&w, selected);
+    assert_eq!((next.x, next.y, next.w, next.h), (2045, 50, 525, 420));
+    w.collapsed = true;
+    assert_eq!(target(&w, selected).h, px(HEADER, 120));
+    w.position.x = i32::MAX;
+    assert_eq!(target(&w, selected).x, 1920 + 1600 - 525);
 }

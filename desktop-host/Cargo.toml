@@ -29,6 +29,7 @@ portal = [
     "windows/Win32_Security",
     "windows/Win32_System_IO",
     "windows/Win32_System_Threading",
+    "windows/Win32_System_RemoteDesktop",
     "windows/Win32_System_Com",
     "windows/Win32_System_Ole",
     "windows/Win32_UI_Shell_Common",

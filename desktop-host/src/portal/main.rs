@@ -8,6 +8,7 @@ mod jobs;
 mod layout;
 mod manager;
 mod model;
+mod recovery;
 mod settings;
 mod shell;
 mod state;
@@ -56,6 +57,8 @@ struct App {
     pressed: Cell<Option<Hit>>,
     drag: Cell<Option<f32>>,
     minimized: Cell<bool>,
+    moving: Cell<bool>,
+    pending_layout: Cell<bool>,
     picking: Cell<bool>,
     diagnostics: bool,
     origin: Cell<POINT>,
@@ -481,7 +484,7 @@ impl App {
         }
         self.frame.invalidate(None)
     }
-    fn stats(&self, n: usize) -> LRESULT {
+    fn stats(&self, n: usize, owner: &manager::Manager) -> LRESULT {
         let Ok(s) = self.state.try_borrow() else {
             return LRESULT(-1);
         };
@@ -535,6 +538,9 @@ impl App {
             26 => s.locked as u64,
             27 => s.expanded.is_some() as u64,
             28 => manager::current().map_or(0, |x| x.count()) as u64,
+            32 => owner.tray.get().map_or(0, |t| t.recovery.count.get()),
+            33 => owner.tray.get().is_some_and(|t| t.recovery.paused()) as u64,
+            34 => owner.tray.get().is_some_and(|t| t.recovery.registered) as u64,
             31 => s.dark as u64,
             30 => self.target.borrow().is_some() as u64,
             29 => s.custom.as_ref().map_or(0, |x| x.chars().count()) as u64,
@@ -571,11 +577,25 @@ fn handle(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> Result<Option<LRESULT>> {
         }
         return Ok(Some(LRESULT(0)));
     }
-    if matches!(m, WM_EXITSIZEMOVE | WM_QUERYENDSESSION) {
+    if m == WM_ENTERSIZEMOVE {
+        a.moving.set(true);
+    }
+    if m == WM_EXITSIZEMOVE {
+        a.moving.set(false);
+        let mut config = a.state.borrow().saved.clone();
+        config.collapsed = a.state.borrow().expanded.is_some();
+        if display::remember(h, &mut config).is_ok() {
+            a.state.borrow_mut().saved = config;
+            owner.save()?;
+        }
+    } else if m == WM_QUERYENDSESSION {
         owner.save()?;
     }
     // Even hidden cards must consume and disarm their pending recovery timers.
-    if (!owner.hidden.get() || m == WM_TIMER) && a.host.handle(m, w)? {
+    if ((!owner.hidden.get() && !owner.tray.get().is_some_and(|t| t.recovery.paused()))
+        || m == WM_TIMER)
+        && a.host.handle(m, w)?
+    {
         return Ok(Some(LRESULT(0)));
     }
     let p = point(l);
@@ -688,6 +708,12 @@ fn handle(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> Result<Option<LRESULT>> {
             if a.minimized.get() {
                 a.frame.reset();
             } else {
+                if previous
+                    && a.pending_layout.replace(false)
+                    && let Some(tray) = owner.tray.get()
+                {
+                    tray.recovery.schedule(false);
+                }
                 a.change_layout(None, previous)?;
             }
         }
@@ -715,6 +741,7 @@ fn handle(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> Result<Option<LRESULT>> {
             let dpi = w.0 as u16 as u32;
             // SAFETY: copy the suggested rectangle before re-entering User32.
             let r = unsafe { *(l.0 as *const RECT) };
+            let folded = a.state.borrow().expanded.is_some();
             a.state.borrow_mut().grid.dpi = dpi;
             // SAFETY: reposition only this popup without activation or Z-order changes.
             unsafe {
@@ -724,7 +751,11 @@ fn handle(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> Result<Option<LRESULT>> {
                     r.left,
                     r.top,
                     r.right.saturating_sub(r.left).clamp(1, 4096),
-                    r.bottom.saturating_sub(r.top).clamp(1, 4096),
+                    if folded {
+                        px(layout::FOLDED, dpi)
+                    } else {
+                        r.bottom.saturating_sub(r.top).clamp(1, 4096)
+                    },
                     SWP_NOACTIVATE | SWP_NOZORDER,
                 )?;
             }
@@ -748,7 +779,7 @@ fn handle(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> Result<Option<LRESULT>> {
             return Ok(None);
         }
         LISTED | IMAGES | OPENED => a.result(m)?,
-        STATS if a.diagnostics => return Ok(Some(a.stats(w.0))),
+        STATS if a.diagnostics => return Ok(Some(a.stats(w.0, &owner))),
         SNAPSHOT if a.diagnostics => return a.frame.snapshot().map(Some),
         _ => return Ok(None),
     }

@@ -69,6 +69,7 @@ impl Drop for Icon {
 pub struct Tray {
     data: NOTIFYICONDATAW,
     _icon: Icon,
+    pub recovery: recovery::Recovery,
     _window: Window,
     created: u32,
     retries: Cell<usize>,
@@ -112,6 +113,7 @@ impl Tray {
         Ok(Self {
             data,
             _icon: icon,
+            recovery: recovery::Recovery::new(window.handle()),
             _window: window,
             created,
             portable,
@@ -214,6 +216,12 @@ impl Tray {
     ) -> Option<LRESULT> {
         let h = self.hwnd();
         let zero = Some(LRESULT(0));
+        if let Some(result) = self.recovery.handle(owner, m, w) {
+            return Some(result);
+        }
+        if m == self.created {
+            self.recovery.schedule(false)
+        }
         if m == self.created || (m == WM_TIMER && w.0 == RETRY) {
             if m == self.created {
                 self.retries.set(0)
