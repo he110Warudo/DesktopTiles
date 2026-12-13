@@ -1,11 +1,14 @@
 #![windows_subsystem = "windows"]
 
 mod card;
+mod index;
 mod jobs;
 mod layout;
 mod model;
 mod shell;
 mod state;
+mod watch;
+mod watch_io;
 use desktop_host::{
     DesktopHost, Strategy, Window,
     frame::{Frame, point, system_dark},
@@ -106,7 +109,7 @@ impl App {
         let changed = {
             let mut s = self.state.borrow_mut();
             match hit {
-                Hit::Sort => s.resort(&self.workers),
+                Hit::Sort => s.resort(),
                 Hit::Refresh => {
                     if let Some(p) = s.path.clone() {
                         s.bind(p, &self.workers);
@@ -211,7 +214,8 @@ impl App {
             let mut s = self.state.borrow_mut();
             match msg {
                 LISTED => {
-                    let Some(result) = self.workers.files.take() else {
+                    let Some(result) = s.subscription.as_ref().and_then(watch::Subscription::take)
+                    else {
                         return Ok(());
                     };
                     s.install(result, &self.workers);
@@ -265,7 +269,7 @@ impl App {
             6 => s.requested,
             7 => s.received,
             8 => s.pictures.len() as u64,
-            9 => s.scans,
+            9 => s.stats.scans,
             10 => s.opened,
             11 => s.sort as u64,
             12 => s.grid.dpi as u64,
@@ -282,6 +286,22 @@ impl App {
                 .count() as u64,
             15 => self.frame.invalidations.get(),
             16 => surface.draws,
+            17 => s.stats.live as u64,
+            18 => s.stats.batches,
+            19 => s.stats.overflows,
+            20 => s.stats.records,
+            21 => s.stats.patches,
+            22 => s
+                .listing
+                .as_ref()
+                .and_then(|list| list.at(0))
+                .map_or(0, |e| e.size),
+            23 => s
+                .listing
+                .as_ref()
+                .and_then(|list| list.at(0))
+                .map_or(0, |e| e.modified),
+            24 => self.workers.files.wakeups(),
             _ => return LRESULT(-1),
         };
         LRESULT(v as isize)
@@ -406,6 +426,10 @@ fn handle(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> Result<Option<LRESULT>> {
                 )?;
             }
             a.change_layout(Some(dpi), true)?;
+        }
+        WM_DEVICECHANGE if matches!(w.0 as u32, DBT_DEVICEARRIVAL | DBT_DEVICEREMOVECOMPLETE) => {
+            a.workers.files.volumes_changed();
+            return Ok(None);
         }
         WM_THEMECHANGED | WM_SETTINGCHANGE => {
             let dark = system_dark();

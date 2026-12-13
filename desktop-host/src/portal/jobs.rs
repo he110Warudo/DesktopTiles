@@ -1,12 +1,12 @@
 //! One replaceable input and output per worker. The UI never waits on directory I/O.
 use crate::{
-    model::{Entry, IconKey, Listing, Problem, Sort},
+    model::IconKey,
     shell::{self, Decoder, Pixels},
+    watch::Directories,
 };
 use std::{
-    fs, io,
-    os::windows::fs::MetadataExt,
-    path::{Path, PathBuf},
+    io,
+    path::PathBuf,
     sync::{
         Arc, Mutex,
         atomic::{AtomicU64, Ordering},
@@ -14,11 +14,7 @@ use std::{
     },
     thread,
 };
-use windows::Win32::{
-    Foundation::*,
-    Storage::FileSystem::{FILE_ATTRIBUTE_HIDDEN, FILE_ATTRIBUTE_SYSTEM},
-    UI::WindowsAndMessaging::*,
-};
+use windows::Win32::{Foundation::*, UI::WindowsAndMessaging::*};
 
 pub const LISTED: u32 = WM_APP + 20;
 pub const IMAGES: u32 = WM_APP + 21;
@@ -132,30 +128,18 @@ impl<Q, T> Drop for Lane<Q, T> {
     }
 }
 
-pub enum Read {
-    Folder(PathBuf, Sort, Option<Listing>),
-    Order(Arc<Vec<Entry>>, usize, Sort),
-}
 pub type Icons = Vec<(IconKey, Option<Pixels>)>;
 pub struct Workers {
-    pub files: Lane<Read, Result<Listing, Problem>>,
+    pub files: Directories,
+    pub hwnd: HWND,
     pub icons: Lane<Vec<IconKey>, Icons>,
     pub open: Lane<PathBuf, bool>,
 }
 impl Workers {
     pub fn start(h: HWND) -> io::Result<Self> {
         Ok(Self {
-            files: Lane::start(h, LISTED, "folder", || {
-                |request, cancelled| match request {
-                    Read::Folder(path, sort, previous) => {
-                        // Large old directory snapshots contain many strings. Free them
-                        // here rather than walking them during a UI refresh.
-                        drop(previous);
-                        scan(&path, sort, cancelled)
-                    }
-                    Read::Order(items, skipped, sort) => Ok(Listing::sorted(items, skipped, sort)),
-                }
-            })?,
+            files: Directories::start().map_err(|e| io::Error::other(e.to_string()))?,
+            hwnd: h,
             icons: Lane::start(h, IMAGES, "file-icons", || {
                 let decoder = Decoder::new().ok();
                 move |keys: Vec<IconKey>, cancelled| {
@@ -172,71 +156,5 @@ impl Workers {
                 |path: PathBuf, _| shell::open(&path).is_ok()
             })?,
         })
-    }
-}
-fn scan(path: &Path, sort: Sort, cancelled: &dyn Fn() -> bool) -> Result<Listing, Problem> {
-    shell::validate_directory(path)?;
-    let mut items = Vec::new();
-    let mut skipped = 0;
-    for item in fs::read_dir(path)? {
-        if cancelled() {
-            return Err(Problem::Unavailable);
-        }
-        let item = item?;
-        // On Windows DirEntry carries the enumeration metadata. Do not follow
-        // symlinks or open each file to obtain additional properties.
-        let Ok(meta) = item.metadata() else {
-            skipped += 1;
-            continue;
-        };
-        let attrs = meta.file_attributes();
-        if attrs & (FILE_ATTRIBUTE_HIDDEN.0 | FILE_ATTRIBUTE_SYSTEM.0) != 0 {
-            skipped += 1;
-            continue;
-        }
-        items.push(Entry::new(
-            path,
-            item.file_name(),
-            meta.is_dir(),
-            attrs & shell::RESTRICTED != 0,
-            meta.file_size(),
-            meta.last_write_time(),
-        ));
-    }
-    if cancelled() {
-        return Err(Problem::Unavailable);
-    }
-    Ok(Listing::sorted(Arc::new(items), skipped, sort))
-}
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn nonlocal_and_device_paths_are_not_enumerated() {
-        for p in [
-            r"\\server\share",
-            r"\\?\C:\Windows",
-            r"C:relative",
-            r"C:\..\private",
-        ] {
-            assert!(matches!(
-                scan(Path::new(p), Sort::Name, &|| false),
-                Err(Problem::Unsupported)
-            ));
-        }
-    }
-    #[test]
-    fn real_directory_and_cancellation() {
-        let path = Path::new(env!("CARGO_MANIFEST_DIR"));
-        let files = scan(path, Sort::Name, &|| false).unwrap();
-        assert!(files.items.iter().any(|e| e.name == "Cargo.toml"));
-        assert!(matches!(
-            scan(path, Sort::Size, &|| true),
-            Err(Problem::Unavailable)
-        ));
-        assert!(matches!(
-            scan(&path.join("Cargo.toml"), Sort::Name, &|| false),
-            Err(Problem::Missing)
-        ));
     }
 }

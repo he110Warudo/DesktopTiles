@@ -1,5 +1,7 @@
 # DesktopTiles · Phase 2 目录映射
 
+本页记录手动刷新版本。当前默认构建支持 [Phase 3 事件驱动目录监听](WATCHING.md)，完整枚举已移到 `src/portal/index.rs`。
+
 在桌面显示一个真实本地文件夹的第一层内容。分发包内的 `DesktopTiles.exe` 可单独运行。应用不要求管理员权限，不写配置，不安装服务，不注册自启动。
 
 ![真实测试目录的网格和选中项](evidence/phase2/selected.png)

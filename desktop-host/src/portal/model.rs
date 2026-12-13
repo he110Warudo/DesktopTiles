@@ -6,7 +6,7 @@ use std::{
     sync::Arc,
 };
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Sort {
     Name,
     Modified,
@@ -35,13 +35,14 @@ pub enum IconKey {
     Type(String),
     Local(PathBuf, u64),
 }
+#[derive(Debug, PartialEq, Eq)]
 pub struct Entry {
     pub name: OsString,
     pub folder: bool,
     pub key: IconKey,
     folded: String,
-    size: u64,
-    modified: u64,
+    pub size: u64,
+    pub modified: u64,
 }
 impl Entry {
     pub fn new(
@@ -75,12 +76,12 @@ impl Entry {
     }
 }
 pub struct Listing {
-    pub items: Arc<Vec<Entry>>,
+    pub items: Arc<Vec<Arc<Entry>>>,
     pub order: Vec<usize>,
     pub skipped: usize,
 }
 impl Listing {
-    pub fn sorted(items: Arc<Vec<Entry>>, skipped: usize, sort: Sort) -> Self {
+    pub fn sorted(items: Arc<Vec<Arc<Entry>>>, skipped: usize, sort: Sort) -> Self {
         let mut order: Vec<_> = (0..items.len()).collect();
         order.sort_unstable_by(|&i, &j| {
             let (a, b) = (&items[i], &items[j]);
@@ -101,7 +102,7 @@ impl Listing {
         }
     }
     pub fn at(&self, index: usize) -> Option<&Entry> {
-        self.items.get(*self.order.get(index)?)
+        self.items.get(*self.order.get(index)?).map(Arc::as_ref)
     }
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -143,10 +144,11 @@ impl Selection {
         changed
     }
     pub fn remap(&mut self, old: &Listing, new: &Listing) {
-        self.0 = self
-            .0
-            .and_then(|i| old.order.get(i))
-            .and_then(|id| new.order.iter().position(|v| v == id));
+        self.0 = self.0.and_then(|i| old.at(i)).and_then(|selected| {
+            new.order
+                .iter()
+                .position(|&i| new.items[i].name == selected.name)
+        });
     }
 }
 
@@ -157,10 +159,10 @@ mod tests {
     fn sorts_preserve_real_identity_and_folder_priority() {
         let root = Path::new(r"C:\local");
         let data = Arc::new(vec![
-            Entry::new(root, "z.txt".into(), false, false, 3, 80),
-            Entry::new(root, "a.txt".into(), false, false, 1, 33),
-            Entry::new(root, "Last".into(), true, false, 0, 0),
-            Entry::new(root, "B.txt".into(), false, false, 9, 44),
+            Arc::new(Entry::new(root, "z.txt".into(), false, false, 3, 80)),
+            Arc::new(Entry::new(root, "a.txt".into(), false, false, 1, 33)),
+            Arc::new(Entry::new(root, "Last".into(), true, false, 0, 0)),
+            Arc::new(Entry::new(root, "B.txt".into(), false, false, 9, 44)),
         ]);
         let a = Listing::sorted(data.clone(), 0, Sort::Name);
         let b = Listing::sorted(data.clone(), 0, Sort::Modified);

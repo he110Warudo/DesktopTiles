@@ -200,6 +200,8 @@ pub fn draw(c: &Canvas, g: &Graphics, s: &mut State) {
     };
     let label = if !hint.is_empty() {
         hint.to_owned()
+    } else if s.listing.is_some() && !s.stats.live {
+        "实时更新不可用 · 请手动刷新".into()
     } else if let Some(file) = s
         .listing
         .as_ref()

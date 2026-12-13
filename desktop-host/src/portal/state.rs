@@ -1,11 +1,12 @@
 use crate::{
-    jobs::{Icons, Read, Workers},
+    jobs::{Icons, Workers},
     layout::{Grid, Hit},
     model::{IconKey, Listing, Problem, Selection, Sort},
     shell::Pixels,
+    watch::{Stats, Subscription, Update},
 };
 use desktop_host::cache::Cache;
-use std::{collections::HashSet, path::PathBuf};
+use std::{collections::HashSet, path::PathBuf, sync::Arc};
 use windows::Win32::Foundation::SIZE;
 
 pub struct Picture {
@@ -14,7 +15,9 @@ pub struct Picture {
 }
 pub struct State {
     pub path: Option<PathBuf>,
-    pub listing: Option<Listing>,
+    pub listing: Option<Arc<Listing>>,
+    pub subscription: Option<Subscription>,
+    pub stats: Stats,
     pub problem: Option<Problem>,
     pub sort: Sort,
     pub selected: Selection,
@@ -27,7 +30,6 @@ pub struct State {
     pub pictures: Cache<IconKey, Option<Picture>>,
     pub received: u64,
     pub requested: u64,
-    pub scans: u64,
     pub opened: u64,
     pub last_click: Option<usize>,
     wheel: i32,
@@ -49,7 +51,8 @@ impl State {
             pictures: Cache::new(128),
             received: 0,
             requested: 0,
-            scans: 0,
+            subscription: None,
+            stats: Stats::default(),
             opened: 0,
             last_click: None,
             wheel: 0,
@@ -110,32 +113,40 @@ impl State {
         }
     }
     pub fn bind(&mut self, path: PathBuf, workers: &Workers) {
+        self.notice = None;
+        self.last_click = None;
+        if self.path.as_ref() == Some(&path)
+            && let Some(sub) = &self.subscription
+        {
+            self.pending = sub.refresh();
+            if !self.pending {
+                self.notice = Some("监听已停止，请更换文件夹")
+            }
+            return;
+        }
+        self.subscription = None;
         self.path = Some(path.clone());
-        let previous = self.listing.take();
+        self.listing = None;
+        self.stats = Stats::default();
         self.selected = Selection::default();
         self.problem = None;
-        self.notice = None;
         self.wheel = 0;
         self.layout(self.size(), self.grid.dpi, 0, workers);
-        self.scans += 1;
-        self.pending = workers
-            .files
-            .submit(Read::Folder(path, self.sort, previous));
+        self.subscription = workers.files.subscribe(path, self.sort, workers.hwnd);
+        self.pending = self.subscription.is_some();
         if !self.pending {
             self.problem = Some(Problem::Unavailable)
         }
     }
-    pub fn resort(&mut self, workers: &Workers) -> bool {
-        let Some(list) = &self.listing else {
-            return false;
-        };
-        if self.pending {
+    pub fn resort(&mut self) -> bool {
+        if self.listing.is_none() || self.pending {
             return false;
         }
         let next = self.sort.next();
-        self.pending = workers
-            .files
-            .submit(Read::Order(list.items.clone(), list.skipped, next));
+        self.pending = self
+            .subscription
+            .as_ref()
+            .is_some_and(|sub| sub.order(next));
         if self.pending {
             self.sort = next
         } else {
@@ -144,22 +155,39 @@ impl State {
         self.last_click = None;
         true
     }
-    pub fn install(&mut self, result: Result<Listing, Problem>, workers: &Workers) {
-        self.pending = false;
-        match result {
+    pub fn install(&mut self, update: Update, workers: &Workers) {
+        let mut row = self.grid.first_row;
+        self.stats = update.stats;
+        match update.listing {
             Ok(list) => {
                 if let Some(old) = &self.listing {
-                    self.selected.remap(old, &list)
+                    let was_visible = self
+                        .selected
+                        .index()
+                        .is_some_and(|i| self.grid.visible().contains(&i));
+                    self.selected.remap(old, &list);
+                    if let Some(index) = self.selected.index() {
+                        let target = index / self.grid.cols;
+                        if self.pending {
+                            row = target;
+                        } else if was_visible {
+                            row = row
+                                .min(target)
+                                .max((target + 1).saturating_sub(self.grid.rows));
+                        }
+                    }
                 }
                 self.listing = Some(list);
                 self.problem = None;
             }
             Err(problem) => {
                 self.listing = None;
+                self.selected = Selection::default();
                 self.problem = Some(problem);
+                row = 0;
             }
         }
-        let row = self.selected.index().unwrap_or(0) / self.grid.cols;
+        self.pending = false;
         self.layout(self.size(), self.grid.dpi, row, workers);
     }
     pub fn scroll(&mut self, row: usize, workers: &Workers) -> bool {

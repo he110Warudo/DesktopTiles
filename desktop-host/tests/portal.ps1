@@ -28,7 +28,7 @@ function Send-Probe([uint32]$msg,[int]$wp=0,[int]$lp=0){
 }
 
 function Get-Counters{
-    $keys='Frames','Status','Items','First','End','Selection','Requested','Decoded','Cache','Scans','Opened','Sort','Dpi','MaxRow','VisibleFolders','Requests','Draws'
+    $keys='Frames','Status','Items','First','End','Selection','Requested','Decoded','Cache','Scans','Opened','Sort','Dpi','MaxRow','VisibleFolders','Requests','Draws','Live','Batches','Overflows','Records','Patches','FirstSize','FirstModified','WatcherWakeups'
     $result=[ordered]@{}
     for($n=0;$n -lt $keys.Count;$n++){$result[$keys[$n]]=Send-Probe 0x800A $n}
     return $result
@@ -242,6 +242,109 @@ try{
         for($i=0;$i -lt 100 -and !(Test-Path -LiteralPath $opened);$i++){Start-Sleep -Milliseconds 30}
         Assert-Probe (Test-Path -LiteralPath $opened) 'ShellExecuteExW launched the exact Unicode test executable'
     }
+    $live=Join-Path $out '同步测试'
+    $aside=Join-Path $out '已移走'
+    [void][IO.Directory]::CreateDirectory($live)
+    Test-Window 'live' $live 2 {
+        Assert-Probe ($start.Live -eq 1 -and $start.Scans -eq 1) 'Watcher armed for empty folder'
+        $a=Join-Path $live '草稿.txt'
+        $b=Join-Path $live '定稿.txt'
+        $sub=Join-Path $live '资料'
+        [IO.File]::WriteAllText($a,'aa')
+        Wait-Value 2 1
+        Wait-Value 22 2
+        Click-Card 65 110
+        Wait-Value 5 1
+        $initial=Get-Counters
+        [IO.File]::AppendAllText($a,'bb')
+        Wait-Value 22 4
+        $stamp=[DateTime]::UtcNow.AddHours(-6)
+        [IO.File]::SetLastWriteTimeUtc($a,$stamp)
+        Wait-Value 23 ([IO.File]::GetLastWriteTimeUtc($a).ToFileTimeUtc())
+        $modified=Get-Counters
+        Assert-Probe ($modified.Patches -gt $initial.Patches -and $modified.Selection -eq 1) 'Metadata and size update preserves selection'
+        [void][IO.Directory]::CreateDirectory($sub)
+        Wait-Value 14 1
+        Wait-Value 5 2
+        Assert-Probe ((Send-Probe 0x800A 2) -eq 2) 'Subfolder creation repositions selection'
+        [IO.File]::Move($a,$b)
+        Wait-Value 5 0
+        Start-Sleep -Milliseconds 150
+        Save-Frame 'renamed'
+        $renamed=Get-Counters
+        Assert-Probe ($renamed.Scans -eq 1 -and $renamed.Items -eq 2) 'Rename clears stale selection without scanning'
+        [IO.File]::Delete($b)
+        [IO.Directory]::Delete($sub)
+        Wait-Value 1 2
+        $removed=Get-Counters
+        Assert-Probe ($removed.Items -eq 0 -and $removed.Scans -eq 1) 'Deletion returns to empty state incrementally'
+        Start-Sleep -Milliseconds 250
+        $beforeSibling=Get-Counters
+        [void][IO.Directory]::CreateDirectory((Join-Path $out 'sibling'))
+        [IO.File]::WriteAllText((Join-Path $empty 'unrelated.txt'),'unrelated')
+        Start-Sleep -Milliseconds 550
+        $afterSibling=Get-Counters
+        Assert-Probe ($beforeSibling.Requests -eq $afterSibling.Requests -and $beforeSibling.Frames -eq $afterSibling.Frames -and $beforeSibling.Scans -eq $afterSibling.Scans) 'Sibling changes do not invalidate the card'
+        [IO.Directory]::Move($live,$aside)
+        Wait-Value 1 4
+        Assert-Probe ((Send-Probe 0x800A 17) -eq 0) 'Moved root becomes unavailable'
+        [void][IO.Directory]::CreateDirectory($live)
+        [IO.File]::WriteAllText((Join-Path $live '已恢复.txt'),'back')
+        Wait-Value 1 3
+        Wait-Value 17 1
+        Start-Sleep -Milliseconds 180
+        Save-Frame 'recovered'
+        $recovered=Get-Counters
+        Assert-Probe ($recovered.Items -eq 1 -and $recovered.Scans -gt $removed.Scans) 'Parent notification reattaches and rescans'
+        [IO.File]::WriteAllText((Join-Path $live '第二份.txt'),'two')
+        Wait-Value 2 2
+        Assert-Probe ((Send-Probe 0x800A 9) -eq $recovered.Scans) 'Incremental update after recovery'
+        $stats.Live=[ordered]@{Created=$initial;Modified=$modified;Renamed=$renamed;Removed=$removed;BeforeSibling=$beforeSibling;AfterSibling=$afterSibling;Recovered=$recovered}
+    }
+    $access=Join-Path $out 'rights'
+    [void][IO.Directory]::CreateDirectory($access)
+    $originalAccess=Get-Acl -LiteralPath $access
+    $blockedAccess=Get-Acl -LiteralPath $access
+    $blockedAccess.AddAccessRule($deny)
+    Test-Window 'rights' $access 2 {
+        try{
+            Set-Acl -LiteralPath $access -AclObject $blockedAccess
+            Wait-Value 1 5
+            Assert-Probe ((Send-Probe 0x800A 17) -eq 0) 'Revoked folder listing permission detected'
+        }finally{
+            Set-Acl -LiteralPath $access -AclObject $originalAccess
+        }
+        Wait-Value 1 2
+        Wait-Value 17 1
+        Assert-Probe ((Send-Probe 0x800A 17) -eq 1) 'Permission restored automatically'
+    }
+    $burst=Join-Path $out 'burst'
+    [void][IO.Directory]::CreateDirectory($burst)
+    Test-Window 'burst' $burst 2 {
+        $clock=[Diagnostics.Stopwatch]::StartNew()
+        $longest=0
+        $during=0
+        for($i=0;$i -lt 1800;$i++){
+            $a=Join-Path $burst "old-$i"
+            $b=Join-Path $burst "新-$i.txt"
+            [IO.File]::WriteAllText($a,'change')
+            [IO.File]::Move($a,$b)
+            if($i%3 -eq 0){[IO.File]::Delete($b)}
+            if($i%60 -eq 0){
+                $ping=[Diagnostics.Stopwatch]::StartNew()
+                $during=Send-Probe 0x800A 18
+                $longest=[Math]::Max([double]$longest,$ping.Elapsed.TotalMilliseconds)
+            }
+        }
+        $clock.Stop()
+        Wait-Value 2 1200
+        Start-Sleep -Milliseconds 650
+        $final=Get-Counters
+        Assert-Probe ($final.Items -eq 1200 -and $final.Live -eq 1) 'Window converges after 1800 creates, 1800 renames and 600 deletes'
+        Assert-Probe ($final.Batches -lt 150 -and $final.Records -gt 0) 'Burst notifications are coalesced'
+        $stats.Burst=[ordered]@{ElapsedMs=$clock.Elapsed.TotalMilliseconds;MaxQueryMs=$longest;BatchesDuringWrites=$during;Final=$final}
+        Save-Frame 'converged'
+    }
     # Unique extensions make one request per visible file measurable.
     $count=4097
     for($i=0;$i -lt $count;$i++){
@@ -294,7 +397,7 @@ try{
         $p1=Get-Resources
         $idle1=Get-Counters
         $stats.Idle=[ordered]@{Seconds=$timer.Elapsed.TotalSeconds;Before=$p0;After=$p1;CountersBefore=$idle0;CountersAfter=$idle1}
-        foreach($key in 'Frames','Draws','Requests','Scans','Requested','Decoded'){
+        foreach($key in 'Frames','Draws','Requests','Scans','Requested','Decoded','Batches','Records','WatcherWakeups'){
             Assert-Probe ($idle0[$key] -eq $idle1[$key]) "Idle $key unchanged"
         }
     }

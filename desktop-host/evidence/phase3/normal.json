@@ -1,0 +1,32 @@
+{
+  "Time": "2026-12-13T23:05:17.3391041+08:00",
+  "Windows": "10.0.26300.0",
+  "SHA256": "85A8A2A1C7ACB642D3F8C25083C3820DE0374C133A9AD9AF7989CDE7CD4164DE",
+  "Portal": true,
+  "Sample": {
+    "Milliseconds": 30001.3,
+    "CpuMs": 0.0,
+    "WorkingSet": 36368384,
+    "PrivateWorkingSet": 10182656,
+    "PrivateBytes": 22863872,
+    "Commit": 22863872,
+    "Threads": 18,
+    "Handles": 258,
+    "Gdi": 44,
+    "User": 7,
+    "GpuSample": 0.0
+  },
+  "Dpi": 120,
+  "Shell": "Progman",
+  "ForegroundIsDesktop": false,
+  "Checks": {
+    "ForegroundUnchanged": true,
+    "BelowForeground": true,
+    "AboveDesktop": true,
+    "Visible": true,
+    "Styles": true,
+    "DiagnosticsDisabled": true,
+    "CloseButtonHit": true,
+    "CleanClose": true
+  }
+}
