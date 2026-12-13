@@ -1,0 +1,279 @@
+{
+  "System": "10.0.26300.0",
+  "Profile": "release",
+  "ExeBytes": 223744,
+  "Sha256": "3989EA88E96871D0B58C05BF01BBA89E9DC39275405DD66370A7FC09FB479B43",
+  "WinD": false,
+  "Drag": false,
+  "Lists": {
+    "Taskbar": {
+      "Nodes": 35,
+      "ControlMatches": 0,
+      "ProbeMatches": 0
+    },
+    "ForegroundClass": "XamlExplorerHostIslandWindow",
+    "CtrlAltTab": {
+      "Nodes": 17,
+      "ControlMatches": 1,
+      "ProbeMatches": 0
+    }
+  },
+  "Samples": [
+    {
+      "Step": "startup",
+      "Mode": "anchor",
+      "Bounds": [
+        1080,
+        480,
+        1480,
+        613
+      ],
+      "Visible": true,
+      "Iconic": false,
+      "Cloaked": 0,
+      "NoCaption": true,
+      "Tool": true,
+      "NoActivate": true,
+      "Topmost": false,
+      "Shell": "Progman",
+      "AboveShell": true,
+      "ShellTopmost": false,
+      "ShellPrecededByCard": false,
+      "ShellPrecededByTopmost": false,
+      "ForegroundIsDesktop": false,
+      "ForegroundIsProbe": false,
+      "BelowForeground": true,
+      "Draggable": true,
+      "CenterIsCard": false,
+      "OutsideIsDesktop": false,
+      "PhysicalCard": false,
+      "DesktopAtCenter": false,
+      "CardColorAtCenter": false,
+      "HitInShowDesktop": null,
+      "ActualPoint": [
+        1280,
+        546
+      ],
+      "OutsideIsCard": false
+    },
+    {
+      "Step": "startup",
+      "Mode": "bottom",
+      "Bounds": [
+        1080,
+        653,
+        1480,
+        786
+      ],
+      "Visible": true,
+      "Iconic": false,
+      "Cloaked": 0,
+      "NoCaption": true,
+      "Tool": true,
+      "NoActivate": true,
+      "Topmost": false,
+      "Shell": "Progman",
+      "AboveShell": true,
+      "ShellTopmost": false,
+      "ShellPrecededByCard": true,
+      "ShellPrecededByTopmost": false,
+      "ForegroundIsDesktop": false,
+      "ForegroundIsProbe": false,
+      "BelowForeground": true,
+      "Draggable": true,
+      "CenterIsCard": false,
+      "OutsideIsDesktop": false,
+      "PhysicalCard": false,
+      "DesktopAtCenter": false,
+      "CardColorAtCenter": false,
+      "HitInShowDesktop": null,
+      "ActualPoint": [
+        1280,
+        720
+      ],
+      "OutsideIsCard": false
+    },
+    {
+      "Step": "simulated-broadcast",
+      "Mode": "anchor",
+      "Bounds": [
+        1080,
+        480,
+        1480,
+        613
+      ],
+      "Visible": true,
+      "Iconic": false,
+      "Cloaked": 0,
+      "NoCaption": true,
+      "Tool": true,
+      "NoActivate": true,
+      "Topmost": false,
+      "Shell": "Progman",
+      "AboveShell": true,
+      "ShellTopmost": false,
+      "ShellPrecededByCard": true,
+      "ShellPrecededByTopmost": false,
+      "ForegroundIsDesktop": false,
+      "ForegroundIsProbe": false,
+      "BelowForeground": true,
+      "Draggable": true,
+      "CenterIsCard": false,
+      "OutsideIsDesktop": false,
+      "PhysicalCard": false,
+      "DesktopAtCenter": false,
+      "CardColorAtCenter": false,
+      "HitInShowDesktop": null,
+      "ActualPoint": [
+        1280,
+        546
+      ],
+      "OutsideIsCard": false
+    },
+    {
+      "Step": "simulated-broadcast",
+      "Mode": "bottom",
+      "Bounds": [
+        1080,
+        653,
+        1480,
+        786
+      ],
+      "Visible": true,
+      "Iconic": false,
+      "Cloaked": 0,
+      "NoCaption": true,
+      "Tool": true,
+      "NoActivate": true,
+      "Topmost": false,
+      "Shell": "Progman",
+      "AboveShell": true,
+      "ShellTopmost": false,
+      "ShellPrecededByCard": false,
+      "ShellPrecededByTopmost": false,
+      "ForegroundIsDesktop": false,
+      "ForegroundIsProbe": false,
+      "BelowForeground": true,
+      "Draggable": true,
+      "CenterIsCard": false,
+      "OutsideIsDesktop": false,
+      "PhysicalCard": false,
+      "DesktopAtCenter": false,
+      "CardColorAtCenter": false,
+      "HitInShowDesktop": null,
+      "ActualPoint": [
+        1280,
+        720
+      ],
+      "OutsideIsCard": false
+    },
+    {
+      "Step": "idle-end",
+      "Mode": "anchor",
+      "Bounds": [
+        1080,
+        480,
+        1480,
+        613
+      ],
+      "Visible": true,
+      "Iconic": false,
+      "Cloaked": 0,
+      "NoCaption": true,
+      "Tool": true,
+      "NoActivate": true,
+      "Topmost": false,
+      "Shell": "Progman",
+      "AboveShell": true,
+      "ShellTopmost": false,
+      "ShellPrecededByCard": true,
+      "ShellPrecededByTopmost": false,
+      "ForegroundIsDesktop": false,
+      "ForegroundIsProbe": false,
+      "BelowForeground": true,
+      "Draggable": true,
+      "CenterIsCard": false,
+      "OutsideIsDesktop": false,
+      "PhysicalCard": false,
+      "DesktopAtCenter": false,
+      "CardColorAtCenter": false,
+      "HitInShowDesktop": null,
+      "ActualPoint": [
+        1280,
+        546
+      ],
+      "OutsideIsCard": false
+    },
+    {
+      "Step": "idle-end",
+      "Mode": "bottom",
+      "Bounds": [
+        1080,
+        653,
+        1480,
+        786
+      ],
+      "Visible": true,
+      "Iconic": false,
+      "Cloaked": 0,
+      "NoCaption": true,
+      "Tool": true,
+      "NoActivate": true,
+      "Topmost": false,
+      "Shell": "Progman",
+      "AboveShell": true,
+      "ShellTopmost": false,
+      "ShellPrecededByCard": false,
+      "ShellPrecededByTopmost": false,
+      "ForegroundIsDesktop": false,
+      "ForegroundIsProbe": false,
+      "BelowForeground": true,
+      "Draggable": true,
+      "CenterIsCard": false,
+      "OutsideIsDesktop": false,
+      "PhysicalCard": false,
+      "DesktopAtCenter": false,
+      "CardColorAtCenter": false,
+      "HitInShowDesktop": null,
+      "ActualPoint": [
+        1280,
+        720
+      ],
+      "OutsideIsCard": false
+    }
+  ],
+  "Resources": {
+    "anchor": {
+      "Milliseconds": 1001.7,
+      "CpuMs": 0.0,
+      "PercentOfCore": 0.0,
+      "WorkingSet": 8327168,
+      "PrivateWorkingSet": 946176,
+      "PrivateBytes": 1536000,
+      "Commit": 1536000,
+      "Threads": 4,
+      "Handles": 82,
+      "Gdi": 1,
+      "User": 4,
+      "GpuSample": null
+    },
+    "bottom": {
+      "Milliseconds": 1001.7,
+      "CpuMs": 0.0,
+      "PercentOfCore": 0.0,
+      "WorkingSet": 8171520,
+      "PrivateWorkingSet": 937984,
+      "PrivateBytes": 1515520,
+      "Commit": 1515520,
+      "Threads": 4,
+      "Handles": 82,
+      "Gdi": 1,
+      "User": 4,
+      "GpuSample": null
+    }
+  },
+  "Failures": [
+    "Missing control in Taskbar",
+    "Foreground after switcher"
+  ]
+}
