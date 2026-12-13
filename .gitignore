@@ -1,0 +1,5 @@
+/target/
+/desktop-host/target/
+/dist/
+/config.json*
+*.log
