@@ -3,10 +3,27 @@ name = "desktop-host"
 version = "0.1.0"
 edition = "2024"
 publish = false
+default-run = "DesktopRenderProbe"
 
 [[bin]]
 name = "DesktopHostProbe"
 path = "src/main.rs"
+
+[[bin]]
+name = "DesktopRenderProbe"
+path = "src/render_probe/main.rs"
+required-features = ["renderer"]
+
+[features]
+default = ["renderer"]
+renderer = [
+    "windows/Win32_Graphics_Direct2D_Common",
+    "windows/Win32_Graphics_DirectWrite",
+    "windows/Win32_Graphics_Dxgi_Common",
+    "windows/Win32_System_Registry",
+    "windows/Win32_UI_Controls",
+    "windows/Win32_UI_Input_KeyboardAndMouse",
+]
 
 [dependencies]
 windows = { version = "0.101", default-features = false, features = [

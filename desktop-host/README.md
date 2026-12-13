@@ -1,5 +1,7 @@
 # DesktopTiles · Phase 0 桌面集成验证
 
+本页保留 GDI 对照程序和实验记录。Direct2D 版本的操作、构建与实测见 [Phase 1 原生渲染](RENDERING.md)。
+
 **建议下一阶段沿用独立 HWND，按事件定位到桌面宿主上方。** Windows 11 build 26300 的实测表明，仅用 HWND_BOTTOM 时，Win+D 后卡片会落在 Progman 后面。采用桌面锚定方案后，卡片保持可见，可拖动，退出显示桌面后回到前台应用下方。这个结论限定于本次实测的系统与场景。
 
 ![GDI 验证窗口截图](evidence/anchor.png)
@@ -66,8 +68,8 @@ cargo fmt --check
 cargo check --locked
 cargo clippy --all-targets --locked -- -D warnings
 cargo test --locked
-cargo build --release --locked
-cargo build --profile speed --locked
+cargo build --release --locked --no-default-features --bin DesktopHostProbe
+cargo build --profile speed --locked --no-default-features --bin DesktopHostProbe
 pwsh -NoProfile -File tests/verify.ps1 -AnchorOnly -Seconds 30
 pwsh -NoProfile -File tests/verify.ps1 -AnchorOnly -Profile speed -Seconds 30
 pwsh -NoProfile -File tests/verify.ps1 -Taskbar

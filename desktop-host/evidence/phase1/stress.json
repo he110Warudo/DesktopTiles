@@ -1,0 +1,390 @@
+{
+  "Time": "2026-12-13T22:20:55.9949342+08:00",
+  "Windows": "10.0.26300.0",
+  "Profile": "release",
+  "Bytes": 261632,
+  "SHA256": "634EA86E1027F337E0EF3E2C143AFD0FB19163287756633880DFDFFB0BFC111A",
+  "Dpi": 120,
+  "Initial": {
+    "Frames": 1,
+    "Draws": 1,
+    "Requests": 1,
+    "Paints": 1,
+    "Partials": 0,
+    "Targets": 1,
+    "Recoveries": 0,
+    "Dpi": 120,
+    "Selected": 0,
+    "Dark": 0,
+    "Hover": 0
+  },
+  "AfterHover": {
+    "Frames": 2,
+    "Draws": 2,
+    "Requests": 2,
+    "Paints": 2,
+    "Partials": 1,
+    "Targets": 1,
+    "Recoveries": 0,
+    "Dpi": 120,
+    "Selected": 0,
+    "Dark": 0,
+    "Hover": 0
+  },
+  "Images": {
+    "system": {
+      "Width": 498,
+      "Height": 240,
+      "CornerAlpha": 0,
+      "InsideAlpha": 240
+    },
+    "dark": {
+      "Width": 498,
+      "Height": 240,
+      "CornerAlpha": 0,
+      "InsideAlpha": 240
+    },
+    "light": {
+      "Width": 498,
+      "Height": 240,
+      "CornerAlpha": 0,
+      "InsideAlpha": 240
+    },
+    "dpi192": {
+      "Width": 796,
+      "Height": 384,
+      "CornerAlpha": 0,
+      "InsideAlpha": 240
+    },
+    "restored": {
+      "Width": 498,
+      "Height": 240,
+      "CornerAlpha": 0,
+      "InsideAlpha": 240
+    }
+  },
+  "Stress": {
+    "Before": {
+      "Gdi": 4,
+      "User": 4,
+      "Handles": 177,
+      "Threads": 21,
+      "WorkingSet": 25649152,
+      "PrivateBytes": 16420864,
+      "CpuMs": 62.5
+    },
+    "After": {
+      "Gdi": 4,
+      "User": 4,
+      "Handles": 179,
+      "Threads": 27,
+      "WorkingSet": 29450240,
+      "PrivateBytes": 23756800,
+      "CpuMs": 4046.875
+    },
+    "CountersBefore": {
+      "Frames": 11,
+      "Draws": 11,
+      "Requests": 11,
+      "Paints": 11,
+      "Partials": 1,
+      "Targets": 5,
+      "Recoveries": 0,
+      "Dpi": 120,
+      "Selected": 0,
+      "Dark": 0,
+      "Hover": 0
+    },
+    "CountersAfter": {
+      "Frames": 523,
+      "Draws": 779,
+      "Requests": 523,
+      "Paints": 523,
+      "Partials": 1,
+      "Targets": 517,
+      "Recoveries": 256,
+      "Dpi": 120,
+      "Selected": 0,
+      "Dark": 0,
+      "Hover": 0
+    },
+    "Batches": [
+      {
+        "Cycles": 32,
+        "Resources": {
+          "Gdi": 4,
+          "User": 4,
+          "Handles": 179,
+          "Threads": 24,
+          "WorkingSet": 27680768,
+          "PrivateBytes": 18980864,
+          "CpuMs": 531.25
+        },
+        "Counters": {
+          "Frames": 75,
+          "Draws": 107,
+          "Requests": 75,
+          "Paints": 75,
+          "Partials": 1,
+          "Targets": 69,
+          "Recoveries": 32,
+          "Dpi": 120,
+          "Selected": 0,
+          "Dark": 0,
+          "Hover": 0
+        }
+      },
+      {
+        "Cycles": 64,
+        "Resources": {
+          "Gdi": 4,
+          "User": 4,
+          "Handles": 179,
+          "Threads": 26,
+          "WorkingSet": 28246016,
+          "PrivateBytes": 20557824,
+          "CpuMs": 1140.625
+        },
+        "Counters": {
+          "Frames": 139,
+          "Draws": 203,
+          "Requests": 139,
+          "Paints": 139,
+          "Partials": 1,
+          "Targets": 133,
+          "Recoveries": 64,
+          "Dpi": 120,
+          "Selected": 0,
+          "Dark": 0,
+          "Hover": 0
+        }
+      },
+      {
+        "Cycles": 96,
+        "Resources": {
+          "Gdi": 4,
+          "User": 4,
+          "Handles": 179,
+          "Threads": 26,
+          "WorkingSet": 28790784,
+          "PrivateBytes": 21901312,
+          "CpuMs": 1718.75
+        },
+        "Counters": {
+          "Frames": 203,
+          "Draws": 299,
+          "Requests": 203,
+          "Paints": 203,
+          "Partials": 1,
+          "Targets": 197,
+          "Recoveries": 96,
+          "Dpi": 120,
+          "Selected": 0,
+          "Dark": 0,
+          "Hover": 0
+        }
+      },
+      {
+        "Cycles": 128,
+        "Resources": {
+          "Gdi": 4,
+          "User": 4,
+          "Handles": 179,
+          "Threads": 27,
+          "WorkingSet": 28938240,
+          "PrivateBytes": 21385216,
+          "CpuMs": 2171.875
+        },
+        "Counters": {
+          "Frames": 267,
+          "Draws": 395,
+          "Requests": 267,
+          "Paints": 267,
+          "Partials": 1,
+          "Targets": 261,
+          "Recoveries": 128,
+          "Dpi": 120,
+          "Selected": 0,
+          "Dark": 0,
+          "Hover": 0
+        }
+      },
+      {
+        "Cycles": 160,
+        "Resources": {
+          "Gdi": 4,
+          "User": 4,
+          "Handles": 179,
+          "Threads": 27,
+          "WorkingSet": 29052928,
+          "PrivateBytes": 22355968,
+          "CpuMs": 2843.75
+        },
+        "Counters": {
+          "Frames": 331,
+          "Draws": 491,
+          "Requests": 331,
+          "Paints": 331,
+          "Partials": 1,
+          "Targets": 325,
+          "Recoveries": 160,
+          "Dpi": 120,
+          "Selected": 0,
+          "Dark": 0,
+          "Hover": 0
+        }
+      },
+      {
+        "Cycles": 192,
+        "Resources": {
+          "Gdi": 4,
+          "User": 4,
+          "Handles": 179,
+          "Threads": 27,
+          "WorkingSet": 29163520,
+          "PrivateBytes": 23015424,
+          "CpuMs": 3343.75
+        },
+        "Counters": {
+          "Frames": 395,
+          "Draws": 587,
+          "Requests": 395,
+          "Paints": 395,
+          "Partials": 1,
+          "Targets": 389,
+          "Recoveries": 192,
+          "Dpi": 120,
+          "Selected": 0,
+          "Dark": 0,
+          "Hover": 0
+        }
+      },
+      {
+        "Cycles": 224,
+        "Resources": {
+          "Gdi": 4,
+          "User": 4,
+          "Handles": 179,
+          "Threads": 27,
+          "WorkingSet": 29179904,
+          "PrivateBytes": 22401024,
+          "CpuMs": 3656.25
+        },
+        "Counters": {
+          "Frames": 459,
+          "Draws": 683,
+          "Requests": 459,
+          "Paints": 459,
+          "Partials": 1,
+          "Targets": 453,
+          "Recoveries": 224,
+          "Dpi": 120,
+          "Selected": 0,
+          "Dark": 0,
+          "Hover": 0
+        }
+      },
+      {
+        "Cycles": 256,
+        "Resources": {
+          "Gdi": 4,
+          "User": 4,
+          "Handles": 179,
+          "Threads": 27,
+          "WorkingSet": 29450240,
+          "PrivateBytes": 23756800,
+          "CpuMs": 4046.875
+        },
+        "Counters": {
+          "Frames": 523,
+          "Draws": 779,
+          "Requests": 523,
+          "Paints": 523,
+          "Partials": 1,
+          "Targets": 517,
+          "Recoveries": 256,
+          "Dpi": 120,
+          "Selected": 0,
+          "Dark": 0,
+          "Hover": 0
+        }
+      }
+    ]
+  },
+  "Idle": {
+    "Seconds": 10.0009753,
+    "Before": {
+      "Gdi": 4,
+      "User": 4,
+      "Handles": 179,
+      "Threads": 27,
+      "WorkingSet": 29265920,
+      "PrivateBytes": 21798912,
+      "CpuMs": 4062.5
+    },
+    "After": {
+      "Gdi": 4,
+      "User": 4,
+      "Handles": 179,
+      "Threads": 27,
+      "WorkingSet": 29126656,
+      "PrivateBytes": 21655552,
+      "CpuMs": 4062.5
+    },
+    "CountersBefore": {
+      "Frames": 525,
+      "Draws": 781,
+      "Requests": 525,
+      "Paints": 527,
+      "Partials": 1,
+      "Targets": 517,
+      "Recoveries": 256,
+      "Dpi": 120,
+      "Selected": 0,
+      "Dark": 0,
+      "Hover": 0
+    },
+    "CountersAfter": {
+      "Frames": 525,
+      "Draws": 781,
+      "Requests": 525,
+      "Paints": 527,
+      "Partials": 1,
+      "Targets": 517,
+      "Recoveries": 256,
+      "Dpi": 120,
+      "Selected": 0,
+      "Dark": 0,
+      "Hover": 0
+    }
+  },
+  "Checks": [
+    "Initial paint at actual window DPI",
+    "Layered non-topmost nonactivating tool window",
+    "Caption and right edge hit testing",
+    "Enter and leave repaint a clipped region",
+    "Body click selects",
+    "Dark theme",
+    "Twenty redundant clicks cause no invalidation",
+    "Light theme and deselection",
+    "System preference restored",
+    "Synthetic WM_DPICHANGED 96",
+    "Synthetic WM_DPICHANGED 144",
+    "Synthetic WM_DPICHANGED 192",
+    "Synthetic WM_DPICHANGED 120",
+    "256 resizes and 256 injected target losses each recreate once",
+    "GDI and USER counts return to baseline",
+    "Window hidden",
+    "No drawing or invalidation during ShowWindow 0",
+    "Fresh frame after ShowWindow 0",
+    "Window minimized",
+    "No drawing or invalidation during ShowWindow 7",
+    "Fresh frame after ShowWindow 7",
+    "Idle Frames unchanged",
+    "Idle Draws unchanged",
+    "Idle Requests unchanged",
+    "Idle Paints unchanged",
+    "Clean exit",
+    "Identical output after recovery"
+  ]
+}

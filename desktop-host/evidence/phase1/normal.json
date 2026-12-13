@@ -1,0 +1,18 @@
+{
+  "Time": "2026-12-13T22:18:00.3811105+08:00",
+  "Windows": "10.0.26300.0",
+  "SHA256": "634EA86E1027F337E0EF3E2C143AFD0FB19163287756633880DFDFFB0BFC111A",
+  "Dpi": 120,
+  "Shell": "Progman",
+  "ForegroundIsDesktop": false,
+  "Checks": {
+    "ForegroundUnchanged": true,
+    "BelowForeground": true,
+    "AboveDesktop": true,
+    "Visible": true,
+    "Styles": true,
+    "DiagnosticsDisabled": true,
+    "CloseButtonHit": true,
+    "CleanClose": true
+  }
+}

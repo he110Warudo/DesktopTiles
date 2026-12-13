@@ -1,13 +1,11 @@
 #![windows_subsystem = "windows"]
 
-mod host;
-use host::{DesktopHost, Strategy};
+use desktop_host::{DesktopHost, Strategy, Window, message_loop};
 use std::{cell::OnceCell, rc::Rc};
 use windows::{
     Win32::{
         Foundation::*,
         Graphics::Gdi::*,
-        System::LibraryLoader::GetModuleHandleW,
         UI::{HiDpi::*, WindowsAndMessaging::*},
     },
     core::*,
@@ -19,17 +17,6 @@ thread_local! {
     // The message loop owns the only long-lived strong reference. A callback may
     // re-enter through SetWindowPos, so no outstanding mutable UI borrow is allowed.
     static HOST:OnceCell<std::rc::Weak<DesktopHost>>=const{OnceCell::new()};
-}
-struct Window(HWND);
-impl Drop for Window {
-    fn drop(&mut self) {
-        // SAFETY: the UI owns the popup, and tears down its event hook first.
-        unsafe {
-            if IsWindow(Some(self.0)).as_bool() {
-                let _ = DestroyWindow(self.0);
-            }
-        }
-    }
 }
 struct Paint(HWND, PAINTSTRUCT);
 impl Drop for Paint {
@@ -248,53 +235,27 @@ fn run() -> Result<()> {
     let window = unsafe {
         let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_SYSTEM_AWARE);
         let dpi = GetDpiForSystem().max(96);
-        let class = WNDCLASSW {
-            lpszClassName: CLASS,
-            lpfnWndProc: Some(procedure),
-            hInstance: GetModuleHandleW(None)?.into(),
-            hCursor: LoadCursorW(None, IDC_ARROW)?,
-            ..Default::default()
-        };
-        if RegisterClassW(&class) == 0 {
-            return Err(Error::from_thread());
-        }
         let width = scale(320, dpi);
         let x = ((GetSystemMetrics(SM_CXSCREEN) - width) / 2).max(0);
         let y = (GetSystemMetrics(SM_CYSCREEN) / 3).max(0);
-        Window(CreateWindowExW(
-            WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
+        Window::create(
             CLASS,
             TITLE,
-            WS_POPUP,
-            x,
-            y,
-            width,
-            scale(106, dpi),
-            None,
-            None,
-            Some(class.hInstance),
-            None,
-        )?)
+            Some(procedure),
+            RECT {
+                left: x,
+                top: y,
+                right: x + width,
+                bottom: y + scale(106, dpi),
+            },
+            WINDOW_EX_STYLE::default(),
+        )?
     };
-    let host = Rc::new(DesktopHost::attach(window.0, mode)?);
+    let host = Rc::new(DesktopHost::attach(window.handle(), mode)?);
     HOST.with(|slot| slot.set(Rc::downgrade(&host)))
         .map_err(|_| Error::from(E_UNEXPECTED))?;
     host.show()?;
-    let mut msg = MSG::default();
-    // SAFETY: only dispatch messages written by GetMessageW on successful retrieval.
-    unsafe {
-        loop {
-            match GetMessageW(&mut msg, None, 0, 0).0 {
-                -1 => return Err(Error::from_thread()),
-                0 if msg.wParam.0 == 0 => return Ok(()),
-                0 => return Err(Error::from(E_FAIL)),
-                _ => {
-                    let _ = TranslateMessage(&msg);
-                    DispatchMessageW(&msg);
-                }
-            }
-        }
-    }
+    message_loop()
 }
 fn main() {
     if let Err(e) = run() {

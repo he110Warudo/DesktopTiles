@@ -1,0 +1,68 @@
+param([string]$Exe=(Join-Path $PSScriptRoot '..\target\release\DesktopRenderProbe.exe'))
+$ErrorActionPreference='Stop'
+$exeFile=Get-Item -LiteralPath $Exe
+Add-Type -Path (Join-Path $PSScriptRoot 'Probe.cs')
+Add-Type -Path (Join-Path $PSScriptRoot 'Render.cs')
+$previous=[Probe]::SetThreadDpiAwarenessContext(-4)
+$h=[IntPtr]::Zero
+$proc=$null
+function Send-CardMessage([uint32]$msg,[int]$wp,[int]$lp){
+    if($proc.HasExited -or [Probe]::Pid($h) -ne $proc.Id){throw 'Lost the test window'}
+    $r=[IntPtr]::Zero
+    if(![Probe]::SendMessageTimeoutW($h,$msg,$wp,$lp,2,2000,[ref]$r).ToInt64()){throw "Timeout $msg"}
+    $r.ToInt64()
+}
+try{
+    $front=[Probe]::GetForegroundWindow()
+    $proc=Start-Process -FilePath $exeFile.FullName -PassThru -WindowStyle Hidden
+    for($i=0;$i -lt 100;$i++){
+        Start-Sleep -Milliseconds 50
+        if($proc.HasExited){throw 'Unexpected early exit'}
+        do{
+            $h=[Probe]::FindWindowExW(0,$h,'DesktopTiles.Phase1','DesktopTiles · 原生渲染验证')
+        }until($h -eq [IntPtr]::Zero -or [Probe]::Pid($h) -eq $proc.Id)
+        if($h -ne [IntPtr]::Zero){break}
+    }
+    if($h -eq [IntPtr]::Zero){throw 'Window not found'}
+    Start-Sleep -Milliseconds 800
+    $shell=[Probe]::ViewHost()
+    $ex=[Probe]::GetWindowLongW($h,-20)
+    $dpi=[RenderProbe]::GetDpiForWindow($h)
+    $r=[int[]]::new(4)
+    if(![Probe]::GetWindowRect($h,$r)){throw 'Cannot inspect bounds'}
+    $x=$r[2]-[int](29*$dpi/96)
+    $y=$r[1]+[int](27*$dpi/96)
+    $checks=[ordered]@{
+        ForegroundUnchanged=($front -eq [Probe]::GetForegroundWindow() -and $front -ne $h)
+        BelowForeground=([Probe]::IsDesktop($front) -or [Probe]::Above($front,$h))
+        AboveDesktop=([Probe]::Above($h,$shell))
+        Visible=([Probe]::IsWindowVisible($h) -and ![Probe]::IsIconic($h) -and [Probe]::Cloaked($h) -eq 0)
+        Styles=(($ex -band 0x8080088) -eq 0x8080080)
+        DiagnosticsDisabled=((Send-CardMessage 0x800A 7 0) -eq 0 -and (Send-CardMessage 0x800B 0 0) -eq 0)
+        CloseButtonHit=([Probe]::HitTest($h,$x,$y) -eq 1)
+    }
+    $xy=(($y-$r[1]) -shl 16) -bor ($x-$r[0])
+    [void](Send-CardMessage 513 1 $xy)
+    [void](Send-CardMessage 514 0 $xy)
+    $checks.CleanClose=($proc.WaitForExit(2500) -and $proc.ExitCode -eq 0)
+    $report=[ordered]@{
+        Time=[DateTimeOffset]::Now.ToString('o')
+        Windows=[Environment]::OSVersion.Version.ToString()
+        SHA256=(Get-FileHash $exeFile.FullName).Hash
+        Dpi=$dpi
+        Shell=[Probe]::ClassOf($shell)
+        ForegroundIsDesktop=[Probe]::IsDesktop($front)
+        Checks=$checks
+    }
+    $report|ConvertTo-Json -Depth 3
+    if($checks.Values -contains $false){throw 'One or more smoke checks failed'}
+}finally{
+    if($null -ne $proc){
+        if(!$proc.HasExited -and $h -ne [IntPtr]::Zero -and [Probe]::Pid($h) -eq $proc.Id){
+            [void][Probe]::PostMessageW($h,16,0,0)
+            [void]$proc.WaitForExit(2000)
+        }
+        $proc.Dispose()
+    }
+    [void][Probe]::SetThreadDpiAwarenessContext($previous)
+}
