@@ -1,0 +1,231 @@
+use crate::{
+    layout::{FOOT, Hit, rect},
+    state::State,
+};
+use desktop_host::renderer::{Canvas, Graphics, color};
+use windows::Win32::Graphics::Direct2D::Common::D2D1_COLOR_F;
+fn folder(c: &Canvas, x: f32, y: f32, unit: f32) {
+    let fill = |dx: f32, dy: f32, w: f32, h: f32, r: f32, shade| {
+        c.fill(
+            rect(x + dx * unit, y + dy * unit, w * unit, h * unit),
+            r * unit,
+            color(shade, 1.),
+        )
+    };
+    fill(-10., -8., 9., 7., 2., 0x1769c7);
+    fill(-10., -5.5, 20., 12.5, 2., 0x1769c7);
+    fill(-8., -3.5, 16., 7., 1., 0xe8f6ff);
+    fill(-10., -2., 20., 10., 2., 0x46a5ef);
+}
+pub fn draw(c: &Canvas, g: &Graphics, s: &mut State) {
+    let grid = s.grid;
+    let (w, h) = (grid.width, grid.height);
+    let pair = |light, dark| if s.dark { dark } else { light };
+    let ink = color(pair(0x142c43, 0xf2f7ff), 1.);
+    let dim = color(pair(0x46627b, 0xb4c7dc), 1.);
+    let accent = color(pair(0x0067b5, 0x73ccff), 1.);
+    let tint = |a| D2D1_COLOR_F { a, ..accent };
+    let rule = color(pair(0x365679, 0xc3ddfa), 0.16);
+    let outer = rect(1., 1., w - 2., h - 2.);
+    c.fill(outer, 16., color(pair(0xf7fbff, 0x142336), 0.94));
+    c.outline(outer, 16., color(pair(0x59779b, 0xd4edff), 0.44), 1.);
+    let line = 96. / grid.dpi as f32;
+    for y in [56., h - FOOT + 2.] {
+        c.fill(rect(18., y, w - 36., line), 0., rule);
+    }
+    for (hit, icon) in [
+        (Hit::Folder, "\u{e8b7}"),
+        (Hit::Refresh, "\u{e72c}"),
+        (Hit::Close, "\u{e8bb}"),
+    ] {
+        if hit == Hit::Refresh && s.path.is_none() {
+            continue;
+        }
+        let r = grid.button(hit);
+        let hot = s.hover == Some(hit);
+        let close = hot && hit == Hit::Close;
+        if hot || hit == Hit::Folder {
+            c.fill(
+                r,
+                9.,
+                if close {
+                    color(0xc33542, 1.)
+                } else {
+                    tint(if hot { 0.19 } else { 0.10 })
+                },
+            );
+        }
+        if hit == Hit::Folder {
+            folder(c, 33., 29., 1.);
+            continue;
+        }
+        c.text(
+            icon,
+            &g.symbol,
+            r,
+            if close {
+                color(0xffffff, 1.)
+            } else if hot {
+                accent
+            } else {
+                dim
+            },
+        );
+    }
+    c.text(&s.title(), &g.title, rect(63., 10., w - 224., 36.), ink);
+    if grid.count > 0 {
+        let r = grid.button(Hit::Sort);
+        let hot = s.hover == Some(Hit::Sort);
+        c.fill(r, 8., tint(if hot { 0.18 } else { 0.075 }));
+        c.text(
+            "\u{e8cb}",
+            &g.symbol,
+            rect(r.left + 6., r.top, 21., 32.),
+            accent,
+        );
+        c.text(
+            s.sort.title(),
+            &g.label,
+            rect(r.left + 32., r.top, 35., 32.),
+            accent,
+        );
+    }
+    if let Some(list) = &s.listing {
+        for index in grid.visible() {
+            let Some(entry) = list.at(index) else {
+                continue;
+            };
+            let tile = grid.cell(index);
+            let selected = Some(index) == s.selected.index();
+            let hovered = s.hover == Some(Hit::Item(index));
+            if selected || hovered {
+                c.fill(tile, 10., tint(if selected { 0.15 } else { 0.08 }));
+                if selected {
+                    c.outline(tile, 10., tint(0.75), 1.2);
+                }
+            }
+            let cx = (tile.left + tile.right) / 2.;
+            let cy = (tile.top + tile.bottom) / 2.;
+            let image = rect(cx - 23., cy - 35., 46., 46.);
+            let ok = s
+                .pictures
+                .get(&entry.key)
+                .and_then(|v| v.as_ref())
+                .is_some_and(|p| c.icon(p.id, p.pixels.size, &p.pixels.bytes, image).is_ok());
+            if !ok {
+                c.fill(rect(cx - 20., cy - 32., 40., 40.), 9., tint(0.08));
+                c.text(
+                    if entry.folder { "\u{e8b7}" } else { "\u{e8a5}" },
+                    &g.symbol,
+                    image,
+                    dim,
+                );
+            }
+            let label = entry.name.to_string_lossy();
+            c.text(
+                &label,
+                &g.filename,
+                rect(tile.left + 4., cy + 13., tile.right - tile.left - 8., 24.),
+                ink,
+            );
+        }
+    }
+    if grid.max_row > 0 {
+        c.fill(
+            grid.thumb(),
+            2.,
+            if s.hover == Some(Hit::Track) {
+                accent
+            } else {
+                color(pair(0x58738f, 0xd0edff), 0.52)
+            },
+        );
+    }
+    if grid.count == 0 {
+        let cy = h / 2.;
+        let label = if s.pending {
+            "正在读取文件夹…"
+        } else if let Some(p) = s.problem {
+            p.label()
+        } else if s.path.is_none() {
+            "在桌面查看文件夹"
+        } else if s.listing.as_ref().is_some_and(|l| l.skipped > 0) {
+            "没有可显示的项目"
+        } else {
+            "文件夹为空"
+        };
+        if s.problem.is_some() {
+            c.fill(rect(w / 2. - 18., cy - 51., 36., 36.), 12., tint(0.10));
+            c.text(
+                "\u{e7ba}",
+                &g.symbol,
+                rect(w / 2. - 18., cy - 51., 36., 36.),
+                accent,
+            );
+        } else {
+            folder(c, w / 2., cy - 34., if h >= 300. { 2.7 } else { 2. });
+        }
+        c.text(label, &g.filename, rect(18., cy - 8., w - 36., 30.), ink);
+        let choose = grid.button(Hit::Choose);
+        c.fill(
+            choose,
+            9.,
+            color(
+                if s.hover == Some(Hit::Choose) {
+                    0x075da3
+                } else {
+                    0x0067b5
+                },
+                1.,
+            ),
+        );
+        c.text("选择文件夹", &g.filename, choose, color(0xffffff, 1.));
+    }
+    let hovered = s.hover;
+    let hint = if s.opening {
+        "正在打开…"
+    } else if let Some(msg) = s.notice {
+        msg
+    } else if s.pending {
+        "正在加载…"
+    } else {
+        match hovered {
+            Some(Hit::Folder) => "选择文件夹",
+            Some(Hit::Sort) if grid.count > 0 => "切换排序方式",
+            Some(Hit::Refresh) if s.path.is_some() => "重新读取文件夹",
+            Some(Hit::Close) => "关闭卡片",
+            Some(Hit::Track) => "拖动滚动条",
+            _ => "",
+        }
+    };
+    let label = if !hint.is_empty() {
+        hint.to_owned()
+    } else if let Some(file) = s
+        .listing
+        .as_ref()
+        .and_then(|list| s.selected.index().and_then(|i| list.at(i)))
+    {
+        file.name.to_string_lossy().into_owned()
+    } else if let Some(list) = &s.listing {
+        if list.skipped > 0 {
+            format!("{} 个项目 · {} 个未显示", grid.count, list.skipped)
+        } else {
+            format!("{} 个项目", grid.count)
+        }
+    } else if s.path.is_some() {
+        "可刷新或更换文件夹".into()
+    } else {
+        "仅支持本地文件夹".into()
+    };
+    c.text(&label, &g.label, rect(20., h - 38., w - 162., 34.), dim);
+    if grid.max_row > 0 {
+        let range = grid.visible();
+        let summary = format!("{} – {} / {}", range.start + 1, range.end, grid.count);
+        c.text(
+            &summary,
+            &g.filename,
+            rect(w - 151., h - 38., 144., 34.),
+            dim,
+        );
+    }
+}

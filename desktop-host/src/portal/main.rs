@@ -1,0 +1,519 @@
+#![windows_subsystem = "windows"]
+
+mod card;
+mod jobs;
+mod layout;
+mod model;
+mod shell;
+mod state;
+use desktop_host::{
+    DesktopHost, Strategy, Window,
+    frame::{Frame, point, system_dark},
+    message_loop,
+    renderer::Graphics,
+};
+use jobs::{IMAGES, LISTED, OPENED, Workers};
+use layout::{Grid, Hit, MAX, MIN, START, px, rect};
+use state::State;
+use std::{
+    cell::{Cell, OnceCell, RefCell},
+    path::PathBuf,
+    rc::{Rc, Weak},
+};
+use windows::{
+    Win32::{
+        Foundation::*,
+        Graphics::Gdi::ScreenToClient,
+        System::Com::COINIT_APARTMENTTHREADED,
+        UI::{
+            Controls::WM_MOUSELEAVE, HiDpi::*, Input::KeyboardAndMouse::*, WindowsAndMessaging::*,
+        },
+    },
+    core::*,
+};
+const CLASS: PCWSTR = w!("DesktopTiles.FolderPortal");
+const TITLE: PCWSTR = w!("DesktopTiles");
+const STATS: u32 = WM_APP + 10;
+const SNAPSHOT: u32 = WM_APP + 13;
+
+thread_local! {
+    static APP:OnceCell<Weak<App>>=const{OnceCell::new()};
+}
+struct App {
+    h: HWND,
+    host: DesktopHost,
+    workers: Workers,
+    frame: Frame,
+    graphics: Graphics,
+    state: RefCell<State>,
+    pressed: Cell<Option<Hit>>,
+    drag: Cell<Option<f32>>,
+    minimized: Cell<bool>,
+    picking: Cell<bool>,
+    diagnostics: bool,
+}
+impl App {
+    fn grid(&self) -> Grid {
+        self.state.borrow().grid
+    }
+    fn change_layout(&self, dpi: Option<u32>, forced: bool) -> Result<()> {
+        if !self.frame.visible() {
+            return Ok(());
+        }
+        let size = self.frame.size()?;
+        let mut state = self.state.borrow_mut();
+        if size.cx <= 0 || size.cy <= 0 {
+            return Ok(());
+        }
+        let grid = state.grid;
+        let dpi = dpi.unwrap_or(grid.dpi);
+        if !forced && size == state.size() && dpi == grid.dpi {
+            return Ok(());
+        }
+        let next = Grid::new(size, dpi, grid.count, 0);
+        let row = grid.resized_row(next, state.selected.index());
+        state.layout(size, dpi, row, &self.workers);
+        drop(state);
+        self.pressed.set(None);
+        self.drag.set(None);
+        self.frame.invalidate(None)
+    }
+    fn pick(&self) -> Result<()> {
+        if self.picking.replace(true) {
+            return Ok(());
+        }
+        // A modal COM dialog pumps messages. Do not borrow the card across Show.
+        let result = shell::pick(self.h);
+        self.picking.set(false);
+        match result {
+            Ok(Some(dir)) => self.state.borrow_mut().bind(dir, &self.workers),
+            Ok(None) => return Ok(()),
+            Err(_) => self.state.borrow_mut().notice = Some("未能打开目录选择器"),
+        }
+        self.frame.invalidate(None)
+    }
+    fn click(&self, hit: Hit) -> Result<()> {
+        if matches!(hit, Hit::Folder | Hit::Choose) {
+            return self.pick();
+        }
+        if hit == Hit::Close {
+            // SAFETY: end the owning thread's pump. RAII releases COM and the HWND.
+            unsafe {
+                PostQuitMessage(0);
+            }
+            return Ok(());
+        }
+        let changed = {
+            let mut s = self.state.borrow_mut();
+            match hit {
+                Hit::Sort => s.resort(&self.workers),
+                Hit::Refresh => {
+                    if let Some(p) = s.path.clone() {
+                        s.bind(p, &self.workers);
+                        true
+                    } else {
+                        false
+                    }
+                }
+                Hit::Item(i) => s.select(Some(i)),
+                Hit::Empty => s.select(None),
+                _ => false,
+            }
+        };
+        if changed {
+            self.frame.invalidate(None)?
+        }
+        Ok(())
+    }
+    fn hover(&self, next: Option<Hit>) -> Result<()> {
+        let old = self.state.borrow().hover;
+        if old == next {
+            return Ok(());
+        }
+        if old.is_none() && next.is_some() {
+            let mut track = TRACKMOUSEEVENT {
+                cbSize: size_of::<TRACKMOUSEEVENT>() as u32,
+                dwFlags: TME_LEAVE,
+                hwndTrack: self.h,
+                dwHoverTime: 0,
+            };
+            // SAFETY: the OS copies this registration, no borrowed state escapes.
+            unsafe {
+                TrackMouseEvent(&mut track)?;
+            }
+        }
+        let grid = self.grid();
+        self.state.borrow_mut().hover = next;
+        for hit in [old, next]
+            .into_iter()
+            .flatten()
+            .filter(|&hit| hit != Hit::Empty)
+        {
+            self.frame.invalidate(Some(grid.area(grid.button(hit))))?;
+            if !matches!(hit, Hit::Item(_)) {
+                self.frame.invalidate(Some(grid.area(rect(
+                    15.,
+                    grid.height - 38.,
+                    grid.width - 30.,
+                    34.,
+                ))))?;
+            }
+        }
+        Ok(())
+    }
+    fn scroll_to(&self, row: usize) -> Result<()> {
+        if self.state.borrow_mut().scroll(row, &self.workers) {
+            self.pressed.set(None);
+            self.frame.invalidate(None)?
+        }
+        Ok(())
+    }
+    fn down(&self, p: POINT) -> Result<()> {
+        let grid = self.grid();
+        let hit = grid.hit(p);
+        self.pressed.set(hit);
+        // SAFETY: capture is limited to the UI's own button gesture.
+        unsafe {
+            SetCapture(self.h);
+        }
+        if hit == Some(Hit::Track) {
+            let (_, y) = grid.point(p);
+            let t = grid.thumb();
+            let offset = if y >= t.top && y <= t.bottom {
+                y - t.top
+            } else {
+                (t.bottom - t.top) / 2.
+            };
+            self.drag.set(Some(offset));
+            self.scroll_to(grid.row_at(y, offset))?;
+        }
+        Ok(())
+    }
+    fn up(&self, p: POINT) -> Result<()> {
+        let pressed = self.pressed.take();
+        let dragging = self.drag.take().is_some();
+        // SAFETY: release only our capture. WM_CAPTURECHANGED can arrive synchronously.
+        unsafe {
+            if GetCapture() == self.h {
+                ReleaseCapture()?;
+            }
+        }
+        if !dragging
+            && let Some(hit) = pressed
+            && Some(hit) == self.grid().hit(p)
+        {
+            self.click(hit)?;
+        }
+        Ok(())
+    }
+    fn result(&self, msg: u32) -> Result<()> {
+        {
+            let mut s = self.state.borrow_mut();
+            match msg {
+                LISTED => {
+                    let Some(result) = self.workers.files.take() else {
+                        return Ok(());
+                    };
+                    s.install(result, &self.workers);
+                    self.pressed.set(None);
+                    self.drag.set(None);
+                }
+                IMAGES => {
+                    let Some(icons) = self.workers.icons.take() else {
+                        return Ok(());
+                    };
+                    s.install_icons(icons);
+                    let grid = s.grid;
+                    drop(s);
+                    return self.frame.invalidate(Some(grid.area(rect(
+                        10.,
+                        layout::TOP,
+                        grid.width - 25.,
+                        grid.height - layout::TOP - layout::FOOT,
+                    ))));
+                }
+                OPENED => {
+                    let Some(ok) = self.workers.open.take() else {
+                        return Ok(());
+                    };
+                    s.opening = false;
+                    if ok {
+                        s.opened += 1;
+                    } else {
+                        s.notice = Some("无法打开，请检查本地文件及其权限")
+                    }
+                }
+                _ => return Ok(()),
+            }
+        }
+        self.frame.invalidate(None)
+    }
+    fn stats(&self, n: usize) -> LRESULT {
+        let Ok(s) = self.state.try_borrow() else {
+            return LRESULT(-1);
+        };
+        let Ok(surface) = self.frame.surface.try_borrow() else {
+            return LRESULT(-1);
+        };
+        let v = match n {
+            0 => surface.frames,
+            1 => s.status(),
+            2 => s.grid.count as u64,
+            3 => s.grid.visible().start as u64,
+            4 => s.grid.visible().end as u64,
+            5 => s.selected.index().map_or(0, |i| (i + 1) as u64),
+            6 => s.requested,
+            7 => s.received,
+            8 => s.pictures.len() as u64,
+            9 => s.scans,
+            10 => s.opened,
+            11 => s.sort as u64,
+            12 => s.grid.dpi as u64,
+            13 => s.grid.max_row as u64,
+            14 => s
+                .grid
+                .visible()
+                .filter(|&i| {
+                    s.listing
+                        .as_ref()
+                        .and_then(|l| l.at(i))
+                        .is_some_and(|e| e.folder)
+                })
+                .count() as u64,
+            15 => self.frame.invalidations.get(),
+            16 => surface.draws,
+            _ => return LRESULT(-1),
+        };
+        LRESULT(v as isize)
+    }
+}
+
+fn handle(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> Result<Option<LRESULT>> {
+    if matches!(m, WM_CLOSE | WM_DESTROY) {
+        // SAFETY: exit only the UI loop. Its owner drops the application before Window.
+        unsafe { PostQuitMessage(0) }
+        return Ok(Some(LRESULT(0)));
+    }
+    let Some(a) = APP.with(|slot| slot.get().and_then(Weak::upgrade)) else {
+        return Ok(None);
+    };
+    if a.host.handle(m, w)? {
+        return Ok(Some(LRESULT(0)));
+    }
+    let p = point(l);
+    match m {
+        WM_MOUSEACTIVATE => return Ok(Some(LRESULT(MA_NOACTIVATE as isize))),
+        WM_ERASEBKGND => return Ok(Some(LRESULT(1))),
+        WM_NCHITTEST => {
+            let mut pos = p;
+            // SAFETY: stack point in signed screen coordinates, UI-owned window.
+            unsafe {
+                ScreenToClient(h, &mut pos).ok()?;
+            }
+            return Ok(Some(LRESULT(a.grid().nonclient(pos) as isize)));
+        }
+        WM_GETMINMAXINFO if l.0 != 0 => {
+            let dpi = a.grid().dpi;
+            // SAFETY: User32 supplies writable MINMAXINFO for this synchronous callback.
+            let info = unsafe { &mut *(l.0 as *mut MINMAXINFO) };
+            info.ptMinTrackSize = POINT {
+                x: px(MIN.0, dpi),
+                y: px(MIN.1, dpi),
+            };
+            info.ptMaxTrackSize = POINT {
+                x: px(MAX.0, dpi).min(4096),
+                y: px(MAX.1, dpi).min(4096),
+            };
+        }
+        WM_MOUSEMOVE => {
+            let grid = a.grid();
+            if let Some(offset) = a.drag.get() {
+                a.scroll_to(grid.row_at(grid.point(p).1, offset))?;
+            } else {
+                a.hover(grid.hit(p))?;
+            }
+        }
+        WM_MOUSELEAVE => a.hover(None)?,
+        WM_MOUSEWHEEL => {
+            let delta = (w.0 >> 16) as i16 as i32;
+            if a.state.borrow_mut().wheel(delta, &a.workers) {
+                a.pressed.set(None);
+                a.frame.invalidate(None)?;
+            }
+        }
+        WM_LBUTTONDOWN => a.down(p)?,
+        WM_LBUTTONUP => a.up(p)?,
+        WM_LBUTTONDBLCLK => {
+            if let Some(Hit::Item(i)) = a.grid().hit(p)
+                && a.state.borrow_mut().open(i, &a.workers)
+            {
+                a.frame.invalidate(None)?;
+            }
+        }
+        WM_CAPTURECHANGED => {
+            a.pressed.set(None);
+            a.drag.set(None);
+        }
+        WM_PAINT => {
+            let dpi = a.grid().dpi;
+            a.frame.paint(&a.graphics, dpi, |c| {
+                card::draw(c, &a.graphics, &mut a.state.borrow_mut())
+            })?;
+        }
+        WM_SIZE => {
+            let previous = a.minimized.replace(w.0 == SIZE_MINIMIZED as usize);
+            if a.minimized.get() {
+                a.frame.reset();
+            } else {
+                a.change_layout(None, previous)?;
+            }
+        }
+        WM_SHOWWINDOW => {
+            if w.0 == 0 {
+                a.frame.reset();
+                a.pressed.set(None);
+                a.drag.set(None);
+            }
+            return Ok(None);
+        }
+        WM_WINDOWPOSCHANGED => {
+            // SAFETY: User32 owns this WINDOWPOS for this callback. Copy the flag
+            // before default processing sends WM_SIZE back into this procedure.
+            let shown =
+                l.0 != 0 && unsafe { (*(l.0 as *const WINDOWPOS)).flags.contains(SWP_SHOWWINDOW) };
+            // SAFETY: forward the original message with no live mutable state borrow.
+            let value = unsafe { DefWindowProcW(h, m, w, l) };
+            if shown {
+                a.change_layout(None, true)?;
+            }
+            return Ok(Some(value));
+        }
+        WM_DPICHANGED if l.0 != 0 && w.0 as u16 != 0 => {
+            let dpi = w.0 as u16 as u32;
+            // SAFETY: copy the suggested rectangle before re-entering User32.
+            let r = unsafe { *(l.0 as *const RECT) };
+            a.state.borrow_mut().grid.dpi = dpi;
+            // SAFETY: reposition only this popup without activation or Z-order changes.
+            unsafe {
+                SetWindowPos(
+                    h,
+                    None,
+                    r.left,
+                    r.top,
+                    r.right.saturating_sub(r.left).clamp(1, 4096),
+                    r.bottom.saturating_sub(r.top).clamp(1, 4096),
+                    SWP_NOACTIVATE | SWP_NOZORDER,
+                )?;
+            }
+            a.change_layout(Some(dpi), true)?;
+        }
+        WM_THEMECHANGED | WM_SETTINGCHANGE => {
+            let dark = system_dark();
+            if a.state.borrow().dark != dark {
+                a.state.borrow_mut().dark = dark;
+                a.frame.invalidate(None)?;
+            }
+            return Ok(None);
+        }
+        LISTED | IMAGES | OPENED => a.result(m)?,
+        STATS if a.diagnostics => return Ok(Some(a.stats(w.0))),
+        SNAPSHOT if a.diagnostics => return a.frame.snapshot().map(Some),
+        _ => return Ok(None),
+    }
+    Ok(Some(LRESULT(0)))
+}
+unsafe extern "system" fn procedure(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
+    match std::panic::catch_unwind(|| handle(h, m, w, l)) {
+        Ok(Ok(Some(value))) => value,
+        Ok(Ok(None)) => {
+            // SAFETY: untouched arguments of a live User32 callback.
+            unsafe { DefWindowProcW(h, m, w, l) }
+        }
+        _ => {
+            // SAFETY: never unwind across the ABI. Exit to release the UI's resources.
+            unsafe { PostQuitMessage(1) }
+            LRESULT(0)
+        }
+    }
+}
+fn run(path: Option<PathBuf>, diagnostics: bool) -> Result<()> {
+    // SAFETY: set awareness before the first HWND and before initializing Shell.
+    unsafe {
+        SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2)
+            .or_else(|_| SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE))?;
+    }
+    let _com = shell::Apartment::start(COINIT_APARTMENTTHREADED)?;
+    // SAFETY: static callback and strings. Window owns this independent HWND.
+    let window = unsafe {
+        let dpi = GetDpiForSystem().max(96);
+        let width = px(START.0, dpi);
+        let height = px(START.1, dpi);
+        let left = ((GetSystemMetrics(SM_CXSCREEN) - width) / 2).max(0);
+        let top = ((GetSystemMetrics(SM_CYSCREEN) - height) / 3).max(0);
+        Window::create(
+            CLASS,
+            TITLE,
+            Some(procedure),
+            RECT {
+                left,
+                top,
+                right: left + width,
+                bottom: top + height,
+            },
+            WS_EX_LAYERED,
+            CS_DBLCLKS,
+        )?
+    };
+    let h = window.handle();
+    // SAFETY: owned by the Window guard until after App drops.
+    let dpi = unsafe { GetDpiForWindow(h) };
+    if dpi == 0 {
+        return Err(E_FAIL.into());
+    }
+    let frame = Frame::new(h);
+    let state = State::new(frame.size()?, dpi, system_dark());
+    let app = Rc::new(App {
+        h,
+        host: DesktopHost::attach(h, Strategy::Anchor)?,
+        workers: Workers::start(h).map_err(|e| Error::new(E_FAIL, e.to_string()))?,
+        state: RefCell::new(state),
+        frame,
+        graphics: Graphics::new()?,
+        pressed: Cell::new(None),
+        drag: Cell::new(None),
+        minimized: Cell::new(false),
+        picking: Cell::new(false),
+        diagnostics,
+    });
+    APP.with(|slot| slot.set(Rc::downgrade(&app)))
+        .map_err(|_| Error::from(E_UNEXPECTED))?;
+    if let Some(dir) = path {
+        app.state.borrow_mut().bind(dir, &app.workers);
+    }
+    app.host.show()?;
+    app.change_layout(None, true)?;
+    message_loop()
+}
+fn main() {
+    let mut diagnostics = false;
+    let mut path = None;
+    for arg in std::env::args_os().skip(1) {
+        if arg == "--diagnostics" {
+            diagnostics = true
+        } else if path.is_none() {
+            path = Some(PathBuf::from(arg))
+        }
+    }
+    if let Err(e) = run(path, diagnostics) {
+        if !diagnostics {
+            let msg: Vec<u16> = format!("DesktopTiles 未能运行\n{e}\0")
+                .encode_utf16()
+                .collect();
+            // SAFETY: synchronous message box reads the local terminated string.
+            unsafe {
+                MessageBoxW(None, PCWSTR(msg.as_ptr()), TITLE, MB_ICONERROR | MB_OK);
+            }
+        }
+        std::process::exit(1)
+    }
+}

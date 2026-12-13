@@ -1,0 +1,122 @@
+[
+  {
+    "Time": "2026-12-13T22:47:06.075672+08:00",
+    "Windows": "10.0.26300.0",
+    "SHA256": "9BC30E1F2C9F559B31E695DB7662EDA4E50E3161AF23281DFB7B5AFE3FEFDD5F",
+    "Portal": true,
+    "Sample": null,
+    "Dpi": 120,
+    "Shell": "Progman",
+    "ForegroundIsDesktop": false,
+    "Checks": {
+      "ForegroundUnchanged": true,
+      "BelowForeground": true,
+      "AboveDesktop": true,
+      "Visible": true,
+      "Styles": true,
+      "DiagnosticsDisabled": true,
+      "CloseButtonHit": true,
+      "CleanClose": true
+    }
+  },
+  {
+    "Time": "2026-12-13T22:47:07.0050092+08:00",
+    "Windows": "10.0.26300.0",
+    "SHA256": "9BC30E1F2C9F559B31E695DB7662EDA4E50E3161AF23281DFB7B5AFE3FEFDD5F",
+    "Portal": true,
+    "Sample": null,
+    "Dpi": 120,
+    "Shell": "Progman",
+    "ForegroundIsDesktop": false,
+    "Checks": {
+      "ForegroundUnchanged": true,
+      "BelowForeground": true,
+      "AboveDesktop": true,
+      "Visible": true,
+      "Styles": true,
+      "DiagnosticsDisabled": true,
+      "CloseButtonHit": true,
+      "CleanClose": true
+    }
+  },
+  {
+    "Time": "2026-12-13T22:47:07.9134839+08:00",
+    "Windows": "10.0.26300.0",
+    "SHA256": "9BC30E1F2C9F559B31E695DB7662EDA4E50E3161AF23281DFB7B5AFE3FEFDD5F",
+    "Portal": true,
+    "Sample": null,
+    "Dpi": 120,
+    "Shell": "Progman",
+    "ForegroundIsDesktop": false,
+    "Checks": {
+      "ForegroundUnchanged": true,
+      "BelowForeground": true,
+      "AboveDesktop": true,
+      "Visible": true,
+      "Styles": true,
+      "DiagnosticsDisabled": true,
+      "CloseButtonHit": true,
+      "CleanClose": true
+    }
+  },
+  {
+    "Time": "2026-12-13T22:47:08.8031129+08:00",
+    "Windows": "10.0.26300.0",
+    "SHA256": "9BC30E1F2C9F559B31E695DB7662EDA4E50E3161AF23281DFB7B5AFE3FEFDD5F",
+    "Portal": true,
+    "Sample": null,
+    "Dpi": 120,
+    "Shell": "Progman",
+    "ForegroundIsDesktop": false,
+    "Checks": {
+      "ForegroundUnchanged": true,
+      "BelowForeground": true,
+      "AboveDesktop": true,
+      "Visible": true,
+      "Styles": true,
+      "DiagnosticsDisabled": true,
+      "CloseButtonHit": true,
+      "CleanClose": true
+    }
+  },
+  {
+    "Time": "2026-12-13T22:47:09.6897609+08:00",
+    "Windows": "10.0.26300.0",
+    "SHA256": "9BC30E1F2C9F559B31E695DB7662EDA4E50E3161AF23281DFB7B5AFE3FEFDD5F",
+    "Portal": true,
+    "Sample": null,
+    "Dpi": 120,
+    "Shell": "Progman",
+    "ForegroundIsDesktop": false,
+    "Checks": {
+      "ForegroundUnchanged": true,
+      "BelowForeground": true,
+      "AboveDesktop": true,
+      "Visible": true,
+      "Styles": true,
+      "DiagnosticsDisabled": true,
+      "CloseButtonHit": true,
+      "CleanClose": true
+    }
+  },
+  {
+    "Time": "2026-12-13T22:47:10.5824334+08:00",
+    "Windows": "10.0.26300.0",
+    "SHA256": "9BC30E1F2C9F559B31E695DB7662EDA4E50E3161AF23281DFB7B5AFE3FEFDD5F",
+    "Portal": true,
+    "Sample": null,
+    "Dpi": 120,
+    "Shell": "Progman",
+    "ForegroundIsDesktop": false,
+    "Checks": {
+      "ForegroundUnchanged": true,
+      "BelowForeground": true,
+      "AboveDesktop": true,
+      "Visible": true,
+      "Styles": true,
+      "DiagnosticsDisabled": true,
+      "CloseButtonHit": true,
+      "CleanClose": true
+    }
+  }
+]

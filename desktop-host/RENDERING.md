@@ -1,5 +1,7 @@
 # DesktopTiles · Phase 1 原生渲染
 
+此页记录 Phase 1 构建。后续 [Phase 2 目录映射](PORTAL.md) 已把窗口失效区域管理和绘制事务提取到 [frame.rs](src/frame.rs)。若只需渲染验证程序，使用 `cargo run --release --locked --no-default-features --features renderer --bin DesktopRenderProbe`。
+
 **本机单卡片连续静置 30 秒，新增重绘请求、Direct2D 绘制、窗口提交均为 0。** 两种优化配置得到相同的计数变化。Phase 1 沿用 [Phase 0](README.md) 的独立桌面窗口，验证透明、主题、交互和按需重绘。这个程序不枚举文件，不创建配置或托盘图标。
 
 ![浅色模式](evidence/phase1/light.png)

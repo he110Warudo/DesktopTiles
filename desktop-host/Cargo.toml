@@ -3,7 +3,7 @@ name = "desktop-host"
 version = "0.1.0"
 edition = "2024"
 publish = false
-default-run = "DesktopRenderProbe"
+default-run = "DesktopTiles"
 
 [[bin]]
 name = "DesktopHostProbe"
@@ -14,8 +14,21 @@ name = "DesktopRenderProbe"
 path = "src/render_probe/main.rs"
 required-features = ["renderer"]
 
+[[bin]]
+name = "DesktopTiles"
+path = "src/portal/main.rs"
+required-features = ["portal"]
+
 [features]
-default = ["renderer"]
+default = ["portal"]
+portal = [
+    "renderer",
+    "windows/Win32_Graphics_Imaging",
+    "windows/Win32_Storage_FileSystem",
+    "windows/Win32_System_Com",
+    "windows/Win32_System_WindowsProgramming",
+    "windows/Win32_UI_Shell",
+]
 renderer = [
     "windows/Win32_Graphics_Direct2D_Common",
     "windows/Win32_Graphics_DirectWrite",

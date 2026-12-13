@@ -1,4 +1,8 @@
 //! Shared Win32 host for the GDI and Direct2D probes.
+#[cfg(feature = "portal")]
+pub mod cache;
+#[cfg(feature = "renderer")]
+pub mod frame;
 mod host;
 #[cfg(feature = "renderer")]
 pub mod renderer;
@@ -24,11 +28,13 @@ impl Window {
         procedure: WNDPROC,
         bounds: RECT,
         extra: WINDOW_EX_STYLE,
+        style: WNDCLASS_STYLES,
     ) -> Result<Self> {
         // SAFETY: static callback and class as required by the caller. User32 retains
         // the stock cursor. No window state is passed through a borrowed pointer.
         unsafe {
             let class = WNDCLASSW {
+                style,
                 lpszClassName: class_name,
                 lpfnWndProc: procedure,
                 hInstance: GetModuleHandleW(None)?.into(),

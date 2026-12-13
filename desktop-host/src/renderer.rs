@@ -20,6 +20,8 @@ pub struct Graphics {
     pub label: IDWriteTextFormat,
     pub value: IDWriteTextFormat,
     pub symbol: IDWriteTextFormat,
+    #[cfg(feature = "portal")]
+    pub filename: IDWriteTextFormat,
 }
 impl Graphics {
     pub fn new() -> Result<Self> {
@@ -51,9 +53,29 @@ impl Graphics {
                 if symbol {
                     f.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER)?;
                 }
+                #[cfg(feature = "portal")]
+                if !symbol {
+                    let dots = dw.CreateEllipsisTrimmingSign(&f)?;
+                    f.SetTrimming(
+                        &DWRITE_TRIMMING {
+                            granularity: DWRITE_TRIMMING_GRANULARITY_CHARACTER,
+                            delimiter: '.' as u32,
+                            delimiterCount: 1,
+                        },
+                        &dots,
+                    )?;
+                }
                 Ok(f)
             };
+            #[cfg(feature = "portal")]
+            let filename = {
+                let f = format(13., false, false)?;
+                f.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER)?;
+                f
+            };
             Ok(Self {
+                #[cfg(feature = "portal")]
+                filename,
                 factory,
                 title: format(16., true, false)?,
                 label: format(12., false, false)?,
@@ -149,6 +171,8 @@ fn rounded(rect: D2D_RECT_F, r: f32) -> D2D1_ROUNDED_RECT {
 
 /// One per HWND. Field order releases the Direct2D objects before their backing DC.
 pub struct Canvas {
+    #[cfg(feature = "portal")]
+    images: std::cell::RefCell<crate::cache::Cache<u64, ID2D1Bitmap>>,
     brush: ID2D1SolidColorBrush,
     target: ID2D1DCRenderTarget,
     dib: Dib,
@@ -184,6 +208,8 @@ impl Canvas {
             target.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
             let brush = target.CreateSolidColorBrush(&color(0, 1.), None)?;
             Ok(Self {
+                #[cfg(feature = "portal")]
+                images: std::cell::RefCell::new(crate::cache::Cache::new(128)),
                 brush,
                 target,
                 dib,
@@ -222,6 +248,44 @@ impl Canvas {
                 DWRITE_MEASURING_MODE_NATURAL,
             );
         }
+    }
+    /// A serial identifies the immutable source pixels until their LRU eviction.
+    #[cfg(feature = "portal")]
+    pub fn icon(&self, serial: u64, (w, h): (u32, u32), data: &[u8], r: D2D_RECT_F) -> Result<()> {
+        if w == 0 || h == 0 || w > 128 || h > 128 || data.len() != (4 * w * h) as usize {
+            return Err(E_INVALIDARG.into());
+        }
+        let mut images = self
+            .images
+            .try_borrow_mut()
+            .map_err(|_| Error::from(E_UNEXPECTED))?;
+        // SAFETY: the checked, premultiplied BGRA slice has exactly h rows of
+        // w*4 bytes. D2D copies it. Only this target owns and draws the bitmap.
+        unsafe {
+            if images.get(&serial).is_none() {
+                let b = self.target.CreateBitmap(
+                    D2D_SIZE_U {
+                        width: w,
+                        height: h,
+                    },
+                    Some(data.as_ptr().cast()),
+                    w * 4,
+                    &D2D1_BITMAP_PROPERTIES {
+                        pixelFormat: D2D1_PIXEL_FORMAT {
+                            format: DXGI_FORMAT_B8G8R8A8_UNORM,
+                            alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED,
+                        },
+                        dpiX: 96.,
+                        dpiY: 96.,
+                    },
+                )?;
+                images.insert(serial, b);
+            }
+            let b = images.get(&serial).ok_or(E_UNEXPECTED)?;
+            self.target
+                .DrawBitmap(b, Some(&r), 1., D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, None);
+        }
+        Ok(())
     }
     fn draw(&self, dirty: RECT, scene: &impl Fn(&Self)) -> Result<()> {
         let dip = |v: i32| v as f32 * 96. / self.dpi as f32;

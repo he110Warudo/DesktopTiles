@@ -249,6 +249,7 @@ fn run() -> Result<()> {
                 bottom: y + scale(106, dpi),
             },
             WINDOW_EX_STYLE::default(),
+            WNDCLASS_STYLES::default(),
         )?
     };
     let host = Rc::new(DesktopHost::attach(window.handle(), mode)?);

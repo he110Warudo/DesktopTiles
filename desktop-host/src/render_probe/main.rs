@@ -3,12 +3,14 @@
 mod card;
 mod layout;
 use desktop_host::{
-    DesktopHost, Strategy, Window, message_loop,
-    renderer::{Graphics, Surface},
+    DesktopHost, Strategy, Window,
+    frame::{Frame, point, system_dark},
+    message_loop,
+    renderer::Graphics,
 };
 use layout::{Hit, MIN, Theme, View, pixels};
 use std::{
-    cell::{Cell, OnceCell, RefCell},
+    cell::{Cell, OnceCell},
     rc::{Rc, Weak},
 };
 use windows::Win32::UI::Controls::WM_MOUSELEAVE;
@@ -16,7 +18,6 @@ use windows::{
     Win32::{
         Foundation::*,
         Graphics::Gdi::*,
-        System::Registry::*,
         UI::{HiDpi::*, Input::KeyboardAndMouse::*, WindowsAndMessaging::*},
     },
     core::*,
@@ -38,90 +39,15 @@ struct App {
     host: DesktopHost,
     view: Cell<View>,
     pressed: Cell<Option<Hit>>,
-    surface: RefCell<Surface>,
+    frame: Frame,
     graphics: Graphics,
     diagnostics: bool,
-    pending: Cell<Option<RECT>>,
     minimized: Cell<bool>,
-    invalidations: Cell<u64>,
-    paints: Cell<u64>,
 }
 
-fn system_dark() -> bool {
-    let mut light = 1u32;
-    let mut bytes = 4;
-    // SAFETY: read a single user DWORD into matching local storage. Any failure
-    // leaves the light theme as the fallback without writing to user settings.
-    let result = unsafe {
-        RegGetValueW(
-            HKEY_CURRENT_USER,
-            w!("Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize"),
-            w!("AppsUseLightTheme"),
-            RRF_RT_REG_DWORD,
-            None,
-            Some((&raw mut light).cast()),
-            Some(&mut bytes),
-        )
-    };
-    result == ERROR_SUCCESS && light == 0
-}
-struct Paint(HWND, PAINTSTRUCT);
-impl Drop for Paint {
-    fn drop(&mut self) {
-        // SAFETY: each successful BeginPaint on the UI thread ends exactly once.
-        unsafe {
-            let _ = EndPaint(self.0, &self.1);
-        }
-    }
-}
-fn point(l: LPARAM) -> POINT {
-    POINT {
-        x: l.0 as i16 as i32,
-        y: (l.0 >> 16) as i16 as i32,
-    }
-}
 impl App {
-    fn visible(&self) -> bool {
-        // SAFETY: UI thread borrowing its own window, no handle retained.
-        unsafe { IsWindowVisible(self.hwnd).as_bool() && !IsIconic(self.hwnd).as_bool() }
-    }
-    fn invalidate(&self, area: Option<RECT>) -> Result<()> {
-        if !self.visible() {
-            return Ok(());
-        }
-        // Occluded layered windows may have an empty PAINTSTRUCT even after
-        // explicit invalidation. Merge our own damage independently of clipping.
-        let v = self.view.get();
-        let mut dirty = area.unwrap_or(RECT {
-            left: 0,
-            top: 0,
-            right: v.width,
-            bottom: v.height,
-        });
-        if let Some(old) = self.pending.get() {
-            dirty.left = old.left.min(dirty.left);
-            dirty.top = old.top.min(dirty.top);
-            dirty.right = old.right.max(dirty.right);
-            dirty.bottom = old.bottom.max(dirty.bottom);
-            if old == dirty {
-                return Ok(());
-            }
-        }
-        self.pending.set(Some(dirty));
-        // SAFETY: User32 copies the optional client rectangle during this call.
-        unsafe {
-            InvalidateRect(
-                Some(self.hwnd),
-                area.as_ref().map(std::ptr::from_ref),
-                false,
-            )
-            .ok()?;
-        }
-        self.invalidations.set(self.invalidations.get() + 1);
-        Ok(())
-    }
     fn resize(&self, force: bool) -> Result<()> {
-        if !self.visible() {
+        if !self.frame.visible() {
             return Ok(());
         }
         let mut r = RECT::default();
@@ -134,42 +60,9 @@ impl App {
             v.width = r.right;
             v.height = r.bottom;
             self.view.set(v);
-            self.invalidate(None)?;
+            self.frame.invalidate(None)?;
         }
         Ok(())
-    }
-    fn paint(&self) -> Result<()> {
-        let mut ps = PAINTSTRUCT::default();
-        // SAFETY: WM_PAINT on the owner thread. The guard validates even skipped frames.
-        if unsafe { BeginPaint(self.hwnd, &mut ps) }.is_invalid() {
-            return Err(Error::from(E_FAIL));
-        }
-        let _guard = Paint(self.hwnd, ps);
-        self.paints.set(self.paints.get() + 1);
-        if !self.visible() {
-            return Ok(());
-        }
-        let v = self.view.get();
-        let mut dirty = self.pending.take().unwrap_or(ps.rcPaint);
-        dirty.right = dirty.right.min(v.width);
-        dirty.bottom = dirty.bottom.min(v.height);
-        if dirty.right <= dirty.left || dirty.bottom <= dirty.top {
-            return Ok(());
-        }
-        let Ok(mut surface) = self.surface.try_borrow_mut() else {
-            return self.invalidate(Some(dirty));
-        };
-        surface.paint(
-            &self.graphics,
-            self.hwnd,
-            SIZE {
-                cx: v.width,
-                cy: v.height,
-            },
-            v.dpi,
-            dirty,
-            |c| card::draw(c, &self.graphics, v),
-        )
     }
     fn hover(&self, next: Option<Hit>) -> Result<()> {
         let mut v = self.view.get();
@@ -192,7 +85,7 @@ impl App {
         v.hover = next;
         self.view.set(v);
         for hit in [old, next].into_iter().flatten() {
-            self.invalidate(Some(v.damage(hit)))?
+            self.frame.invalidate(Some(v.damage(hit)))?
         }
         Ok(())
     }
@@ -209,7 +102,7 @@ impl App {
             }
         }
         self.view.set(v);
-        self.invalidate(None)
+        self.frame.invalidate(None)
     }
     fn dpi_change(&self, dpi: u32, bounds: RECT) -> Result<()> {
         if dpi == 0 {
@@ -244,14 +137,14 @@ impl App {
         let v = self.view.get();
         match msg {
             STATS => {
-                let Ok(s) = self.surface.try_borrow() else {
+                let Ok(s) = self.frame.surface.try_borrow() else {
                     return Ok(LRESULT(-1));
                 };
                 let n = match selector {
                     0 => s.frames,
                     1 => s.draws,
-                    2 => self.invalidations.get(),
-                    3 => self.paints.get(),
+                    2 => self.frame.invalidations.get(),
+                    3 => self.frame.paints.get(),
                     4 => s.partials,
                     5 => s.creations,
                     6 => s.recoveries,
@@ -264,29 +157,14 @@ impl App {
                 return Ok(LRESULT(n as isize));
             }
             LOSE_TARGET => {
-                if let Ok(mut s) = self.surface.try_borrow_mut() {
+                if let Ok(mut s) = self.frame.surface.try_borrow_mut() {
                     s.simulate_loss()
                 } else {
                     return Ok(LRESULT(0));
                 }
-                self.invalidate(None)?;
+                self.frame.invalidate(None)?;
             }
-            SNAPSHOT => {
-                use std::io::Write;
-                let Ok(s) = self.surface.try_borrow() else {
-                    return Ok(LRESULT(0));
-                };
-                let bytes = s.pixels()?;
-                let mut stream = std::io::stdout().lock();
-                if stream
-                    .write_all(bytes)
-                    .and_then(|_| stream.flush())
-                    .is_err()
-                {
-                    return Ok(LRESULT(0));
-                }
-                return Ok(LRESULT(bytes.len() as isize));
-            }
+            SNAPSHOT => return self.frame.snapshot(),
             TEST_DPI if (96..=240).contains(&selector) => {
                 let mut r = RECT::default();
                 let dpi = selector as u32;
@@ -373,18 +251,20 @@ fn handle(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> Result<Option<LRESULT>> {
             }
         }
         WM_CAPTURECHANGED => app.pressed.set(None),
-        WM_PAINT => app.paint()?,
+        WM_PAINT => app
+            .frame
+            .paint(&app.graphics, v.dpi, |c| card::draw(c, &app.graphics, v))?,
         WM_SIZE => {
             let was_minimized = app.minimized.replace(w.0 == SIZE_MINIMIZED as usize);
             if app.minimized.get() {
-                app.pending.set(None);
+                app.frame.reset();
             } else {
                 app.resize(was_minimized)?;
             }
         }
         WM_SHOWWINDOW => {
             if w.0 == 0 {
-                app.pending.set(None);
+                app.frame.reset();
                 app.pressed.set(None);
             }
             return Ok(None);
@@ -411,7 +291,7 @@ fn handle(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> Result<Option<LRESULT>> {
             };
             app.view.set(next);
             if v.theme == Theme::System && next.dark() != v.dark() {
-                app.invalidate(None)?
+                app.frame.invalidate(None)?
             }
             return Ok(None);
         }
@@ -458,6 +338,7 @@ fn run(diagnostics: bool) -> Result<()> {
                 bottom: top + view.height,
             },
             WS_EX_LAYERED,
+            WNDCLASS_STYLES::default(),
         )?
     };
     let hwnd = window.handle();
@@ -472,12 +353,9 @@ fn run(diagnostics: bool) -> Result<()> {
         view: Cell::new(View::new(dpi, system_dark())),
         pressed: Cell::new(None),
         graphics: Graphics::new()?,
-        surface: RefCell::default(),
+        frame: Frame::new(hwnd),
         diagnostics,
-        pending: Cell::new(None),
         minimized: Cell::new(false),
-        invalidations: Cell::new(0),
-        paints: Cell::new(0),
     });
     APP.with(|slot| slot.set(Rc::downgrade(&app)))
         .map_err(|_| Error::from(E_UNEXPECTED))?;
