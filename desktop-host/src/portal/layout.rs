@@ -5,6 +5,7 @@ use windows::Win32::{
 pub const MIN: (i32, i32) = (344, 244);
 pub const MAX: (i32, i32) = (1050, 874);
 pub const START: (i32, i32) = (472, 400);
+pub const FOLDED: i32 = 58;
 pub const TOP: f32 = 62.;
 pub const FOOT: f32 = 42.;
 pub fn px(dip: i32, dpi: u32) -> i32 {
@@ -23,6 +24,11 @@ pub fn contains(r: D2D_RECT_F, x: f32, y: f32) -> bool {
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Hit {
+    Add,
+    Edit,
+    Lock,
+    Fold,
+    View,
     Folder,
     Sort,
     Refresh,
@@ -34,6 +40,7 @@ pub enum Hit {
 }
 #[derive(Clone, Copy, Debug)]
 pub struct Grid {
+    pub list: bool,
     pub width: f32,
     pub height: f32,
     pub dpi: u32,
@@ -47,14 +54,26 @@ pub struct Grid {
 }
 impl Grid {
     pub fn new(size: SIZE, dpi: u32, count: usize, first: usize) -> Self {
+        Self::with_view(size, dpi, count, first, false)
+    }
+    pub fn with_view(size: SIZE, dpi: u32, count: usize, first: usize, list: bool) -> Self {
         let scale = 96. / dpi as f32;
         let (width, height) = (size.cx as f32 * scale, size.cy as f32 * scale);
         let w = (width - 32.).max(1.);
         let h = (height - TOP - FOOT).max(1.);
-        let cols = ((w / 104.) as usize).clamp(1, 10);
-        let rows = ((h / 94.) as usize).clamp(1, 9);
+        let cols = if list {
+            1
+        } else {
+            ((w / 104.) as usize).clamp(1, 10)
+        };
+        let rows = if list {
+            ((h / 42.) as usize).clamp(1, 20)
+        } else {
+            ((h / 94.) as usize).clamp(1, 9)
+        };
         let max_row = count.div_ceil(cols).saturating_sub(rows);
         Self {
+            list,
             width,
             height,
             dpi,
@@ -112,6 +131,11 @@ impl Grid {
     }
     pub fn button(self, hit: Hit) -> D2D_RECT_F {
         match hit {
+            Hit::Fold => rect(self.width - 189., 13., 32., 32.),
+            Hit::View => rect(self.width - 153., self.height - 36., 32., 28.),
+            Hit::Lock => rect(self.width - 118., self.height - 36., 32., 28.),
+            Hit::Edit => rect(self.width - 83., self.height - 36., 32., 28.),
+            Hit::Add => rect(self.width - 48., self.height - 36., 32., 28.),
             Hit::Folder => rect(14., 11., 38., 36.),
             Hit::Sort => rect(self.width - 153., 13., 70., 32.),
             Hit::Refresh => rect(self.width - 81., 13., 32., 32.),
@@ -128,18 +152,26 @@ impl Grid {
             p.y as f32 * 96. / self.dpi as f32,
         )
     }
+    pub fn folded(self) -> bool {
+        self.height < TOP
+    }
     pub fn hit(self, p: POINT) -> Option<Hit> {
         let (x, y) = self.point(p);
         if x < 0. || x >= self.width || y < 0. || y >= self.height {
             return None;
         }
-        for hit in [Hit::Folder, Hit::Sort, Hit::Refresh, Hit::Close] {
+        for hit in [Hit::Folder, Hit::Fold, Hit::Sort, Hit::Refresh, Hit::Close] {
             if contains(self.button(hit), x, y) {
                 return Some(hit);
             }
         }
-        if y < TOP - 4. {
+        if self.folded() || y < TOP - 4. {
             return None;
+        }
+        for hit in [Hit::View, Hit::Lock, Hit::Edit, Hit::Add] {
+            if contains(self.button(hit), x, y) {
+                return Some(hit);
+            }
         }
         if self.count == 0 && contains(self.button(Hit::Choose), x, y) {
             return Some(Hit::Choose);
@@ -152,7 +184,17 @@ impl Grid {
         }
         Some(Hit::Empty)
     }
-    pub fn nonclient(self, p: POINT) -> u32 {
+    pub fn nonclient(self, p: POINT, locked: bool) -> u32 {
+        if locked {
+            return HTCLIENT;
+        }
+        if self.folded() {
+            return if self.hit(p).is_some() {
+                HTCLIENT
+            } else {
+                HTCAPTION
+            };
+        }
         let (x, y) = self.point(p);
         match (x < 6., x >= self.width - 6., y < 6., y >= self.height - 6.) {
             (true, _, true, _) => HTTOPLEFT,
@@ -171,6 +213,45 @@ impl Grid {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn list_fold_lock_and_controls() {
+        for dpi in [96, 120, 144, 168, 192] {
+            let size = SIZE {
+                cx: px(MIN.0, dpi),
+                cy: px(MIN.1, dpi),
+            };
+            let list = Grid::with_view(size, dpi, 50, 0, true);
+            assert_eq!(list.cols, 1);
+            assert_eq!(list.visible(), 0..3);
+            for hit in [Hit::View, Hit::Lock, Hit::Edit, Hit::Add, Hit::Fold] {
+                let r = list.button(hit);
+                assert_eq!(
+                    list.hit(POINT {
+                        x: px(r.left as i32 + 12, dpi),
+                        y: px(r.top as i32 + 12, dpi)
+                    }),
+                    Some(hit)
+                );
+            }
+            let folded = Grid::new(
+                SIZE {
+                    cy: px(FOLDED, dpi),
+                    ..size
+                },
+                dpi,
+                0,
+                0,
+            );
+            assert!(folded.folded());
+            let p = POINT {
+                x: px(88, dpi),
+                y: 22,
+            };
+            assert_eq!(folded.nonclient(p, false), HTCAPTION);
+            assert_eq!(list.nonclient(p, true), HTCLIENT);
+            assert_eq!(list.nonclient(POINT::default(), true), HTCLIENT);
+        }
+    }
     #[test]
     fn shrinking_restores_the_last_selected_item() {
         let wide = Grid::new(SIZE { cx: 740, cy: 520 }, 96, 4097, usize::MAX);
@@ -201,7 +282,7 @@ mod tests {
                     y: px(r.top as i32 + 12, dpi),
                 };
                 assert_eq!(last.hit(p), Some(Hit::Item(i)));
-                assert_eq!(last.nonclient(p), HTCLIENT);
+                assert_eq!(last.nonclient(p, false), HTCLIENT);
             }
             assert_eq!(last.row_at(0., 0.), 0);
             assert_eq!(last.row_at(last.height, 0.), last.max_row);

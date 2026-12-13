@@ -30,10 +30,20 @@ pub fn draw(c: &Canvas, g: &Graphics, s: &mut State) {
     c.fill(outer, 16., color(pair(0xf7fbff, 0x142336), 0.94));
     c.outline(outer, 16., color(pair(0x59779b, 0xd4edff), 0.44), 1.);
     let line = 96. / grid.dpi as f32;
-    for y in [56., h - FOOT + 2.] {
-        c.fill(rect(18., y, w - 36., line), 0., rule);
+    if !grid.folded() {
+        for y in [56., h - FOOT + 2.] {
+            c.fill(rect(18., y, w - 36., line), 0., rule);
+        }
     }
     for (hit, icon) in [
+        (
+            Hit::Fold,
+            if grid.folded() {
+                "\u{e70d}"
+            } else {
+                "\u{e70e}"
+            },
+        ),
         (Hit::Folder, "\u{e8b7}"),
         (Hit::Refresh, "\u{e72c}"),
         (Hit::Close, "\u{e8bb}"),
@@ -72,7 +82,7 @@ pub fn draw(c: &Canvas, g: &Graphics, s: &mut State) {
             },
         );
     }
-    c.text(&s.title(), &g.title, rect(63., 10., w - 224., 36.), ink);
+    c.text(&s.title(), &g.title, rect(63., 10., w - 258., 36.), ink);
     if grid.count > 0 {
         let r = grid.button(Hit::Sort);
         let hot = s.hover == Some(Hit::Sort);
@@ -90,6 +100,23 @@ pub fn draw(c: &Canvas, g: &Graphics, s: &mut State) {
             accent,
         );
     }
+    if grid.folded() {
+        return;
+    }
+    for (hit, icon) in [
+        (Hit::View, if grid.list { "\u{e80a}" } else { "\u{ea37}" }),
+        (Hit::Lock, if s.locked { "\u{e72e}" } else { "\u{e785}" }),
+        (Hit::Edit, "\u{e70f}"),
+        (Hit::Add, "\u{e710}"),
+    ] {
+        let r = grid.button(hit);
+        let hot = s.hover == Some(hit);
+        let marked = hit == Hit::Add || (hit == Hit::Lock && s.locked);
+        if hot || marked {
+            c.fill(r, 8., tint(if hot { 0.18 } else { 0.095 }))
+        }
+        c.text(icon, &g.symbol, r, if hot || marked { accent } else { dim });
+    }
     if let Some(list) = &s.listing {
         for index in grid.visible() {
             let Some(entry) = list.at(index) else {
@@ -106,14 +133,18 @@ pub fn draw(c: &Canvas, g: &Graphics, s: &mut State) {
             }
             let cx = (tile.left + tile.right) / 2.;
             let cy = (tile.top + tile.bottom) / 2.;
-            let image = rect(cx - 23., cy - 35., 46., 46.);
+            let image = if grid.list {
+                rect(tile.left + 9., cy - 13., 26., 26.)
+            } else {
+                rect(cx - 23., cy - 35., 46., 46.)
+            };
             let ok = s
                 .pictures
                 .get(&entry.key)
                 .and_then(|v| v.as_ref())
                 .is_some_and(|p| c.icon(p.id, p.pixels.size, &p.pixels.bytes, image).is_ok());
             if !ok {
-                c.fill(rect(cx - 20., cy - 32., 40., 40.), 9., tint(0.08));
+                c.fill(image, 9., tint(0.08));
                 c.text(
                     if entry.folder { "\u{e8b7}" } else { "\u{e8a5}" },
                     &g.symbol,
@@ -122,6 +153,35 @@ pub fn draw(c: &Canvas, g: &Graphics, s: &mut State) {
                 );
             }
             let label = entry.name.to_string_lossy();
+            if grid.list {
+                c.text(
+                    &label,
+                    &g.label,
+                    rect(
+                        tile.left + 45.,
+                        cy - 13.,
+                        tile.right - tile.left - 140.,
+                        26.,
+                    ),
+                    ink,
+                );
+                let detail = if entry.folder {
+                    "文件夹".to_owned()
+                } else if entry.size < 1024 {
+                    format!("{} B", entry.size)
+                } else if entry.size < 1048576 {
+                    format!("{:.1} KB", entry.size as f64 / 1024.)
+                } else {
+                    format!("{:.1} MB", entry.size as f64 / 1048576.)
+                };
+                c.text(
+                    &detail,
+                    &g.filename,
+                    rect(tile.right - 90., cy - 13., 86., 26.),
+                    dim,
+                );
+                continue;
+            }
             c.text(
                 &label,
                 &g.filename,
@@ -190,6 +250,23 @@ pub fn draw(c: &Canvas, g: &Graphics, s: &mut State) {
         "正在加载…"
     } else {
         match hovered {
+            Some(Hit::View) => {
+                if grid.list {
+                    "切换到网格"
+                } else {
+                    "切换到列表"
+                }
+            }
+            Some(Hit::Add) => "新建卡片",
+            Some(Hit::Edit) => "修改卡片名称",
+            Some(Hit::Lock) => {
+                if s.locked {
+                    "解锁位置与大小"
+                } else {
+                    "锁定位置与大小"
+                }
+            }
+            Some(Hit::Fold) => "折叠卡片",
             Some(Hit::Folder) => "选择文件夹",
             Some(Hit::Sort) if grid.count > 0 => "切换排序方式",
             Some(Hit::Refresh) if s.path.is_some() => "重新读取文件夹",
@@ -212,7 +289,12 @@ pub fn draw(c: &Canvas, g: &Graphics, s: &mut State) {
         if list.skipped > 0 {
             format!("{} 个项目 · {} 个未显示", grid.count, list.skipped)
         } else {
-            format!("{} 个项目", grid.count)
+            if grid.max_row > 0 {
+                let range = grid.visible();
+                format!("{} – {} / {} 项", range.start + 1, range.end, grid.count)
+            } else {
+                format!("{} 个项目", grid.count)
+            }
         }
     } else if s.path.is_some() {
         "可刷新或更换文件夹".into()
@@ -220,14 +302,4 @@ pub fn draw(c: &Canvas, g: &Graphics, s: &mut State) {
         "仅支持本地文件夹".into()
     };
     c.text(&label, &g.label, rect(20., h - 38., w - 162., 34.), dim);
-    if grid.max_row > 0 {
-        let range = grid.visible();
-        let summary = format!("{} – {} / {}", range.start + 1, range.end, grid.count);
-        c.text(
-            &summary,
-            &g.filename,
-            rect(w - 151., h - 38., 144., 34.),
-            dim,
-        );
-    }
 }

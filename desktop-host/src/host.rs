@@ -1,5 +1,5 @@
 //! Independent top-level HWND. The shell handle is a hint, never an owner.
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use windows::{
     Win32::{
         Foundation::*,
@@ -21,7 +21,8 @@ const DELAYS: [u32; 3] = [250, 750, 2000];
 
 thread_local! {
     // WinEvent runs on the installing thread. Never pass a pointer to Rust state.
-    static DESTINATION:Cell<HWND>=Cell::new(HWND::default());
+    static WINDOWS:RefCell<Vec<HWND>>=const{RefCell::new(Vec::new())};
+    static HOOK:Cell<HWINEVENTHOOK>=Cell::new(HWINEVENTHOOK::default());
     static DESKTOP_ACTIVE:Cell<bool>=const{Cell::new(false)};
 }
 
@@ -103,8 +104,7 @@ unsafe extern "system" fn foreground(
                 && shell_pid(h).is_some_and(|pid| Some(pid) == shell_pid(GetShellWindow()));
             // Re-anchor on both edges of Show Desktop. Do nothing on app-to-app switches.
             if DESKTOP_ACTIVE.replace(on_desktop) != on_desktop {
-                let target = DESTINATION.get();
-                if !target.is_invalid() {
+                for target in WINDOWS.with(|group| group.borrow().clone()) {
                     let _ = PostMessageW(Some(target), DESKTOP_FOREGROUND, WPARAM(0), LPARAM(0));
                 }
             }
@@ -116,7 +116,6 @@ pub struct DesktopHost {
     hwnd: HWND,
     strategy: Strategy,
     created: u32,
-    events: HWINEVENTHOOK,
     retries: Cell<usize>,
 }
 
@@ -129,25 +128,27 @@ impl DesktopHost {
             if created == 0 {
                 return Err(Error::from_thread());
             }
-            let events = SetWinEventHook(
-                EVENT_SYSTEM_FOREGROUND,
-                EVENT_SYSTEM_FOREGROUND,
-                None,
-                Some(foreground),
-                0,
-                0,
-                WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS,
-            );
-            if events.is_invalid() {
-                return Err(Error::from_thread());
+            if HOOK.get().is_invalid() {
+                let events = SetWinEventHook(
+                    EVENT_SYSTEM_FOREGROUND,
+                    EVENT_SYSTEM_FOREGROUND,
+                    None,
+                    Some(foreground),
+                    0,
+                    0,
+                    WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS,
+                );
+                if events.is_invalid() {
+                    return Err(Error::from_thread());
+                }
+                HOOK.set(events);
+                DESKTOP_ACTIVE.set(desktop_class(GetForegroundWindow()));
             }
-            DESTINATION.set(hwnd);
-            DESKTOP_ACTIVE.set(desktop_class(GetForegroundWindow()));
+            WINDOWS.with(|group| group.borrow_mut().push(hwnd));
             Ok(Self {
                 hwnd,
                 strategy,
                 created,
-                events,
                 retries: Cell::new(0),
             })
         }
@@ -168,9 +169,19 @@ impl DesktopHost {
                 && IsWindow(Some(shell)).as_bool()
                 && GetWindowLongPtrW(shell, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST.0 == 0
             {
-                let prev = GetWindow(shell, GW_HWNDPREV).ok();
-                if prev == Some(h) {
-                    return Ok(true);
+                // Keep a contiguous group above the shell. Already anchored siblings
+                // retain their relative order across a foreground notification.
+                let mut prev = GetWindow(shell, GW_HWNDPREV).ok();
+                let peers = WINDOWS.with(|g| g.borrow().clone());
+                for _ in 0..peers.len() {
+                    let Some(p) = prev else { break };
+                    if p == h {
+                        return Ok(true);
+                    }
+                    if !peers.contains(&p) {
+                        break;
+                    }
+                    prev = GetWindow(p, GW_HWNDPREV).ok();
                 }
                 // During Show Desktop, the desktop can be the first non-topmost
                 // window. HWND_TOP then means just above it in the normal band.
@@ -212,6 +223,43 @@ impl DesktopHost {
                 self.retries.set(pending + 1);
             } else {
                 self.retries.set(0);
+            }
+        }
+        Ok(())
+    }
+
+    /// Raise within a contiguous group of our own cards, never across an
+    /// unrelated window. A desktop click must not activate the card.
+    pub fn reveal(&self) -> Result<()> {
+        let peers = WINDOWS.with(|g| g.borrow().clone());
+        if peers.len() < 2 {
+            return Ok(());
+        }
+        // SAFETY: UI-owned HWND, bounded walk over sibling handles. A missing
+        // or topmost predecessor is not an insertion point.
+        unsafe {
+            let mut first = self.hwnd;
+            for _ in 0..peers.len() {
+                let Ok(prev) = GetWindow(first, GW_HWNDPREV) else {
+                    return Ok(());
+                };
+                if !peers.contains(&prev) {
+                    if first != self.hwnd
+                        && GetWindowLongPtrW(prev, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST.0 == 0
+                    {
+                        SetWindowPos(
+                            self.hwnd,
+                            Some(prev),
+                            0,
+                            0,
+                            0,
+                            0,
+                            SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE | SWP_NOOWNERZORDER,
+                        )?;
+                    }
+                    break;
+                }
+                first = prev;
             }
         }
         Ok(())
@@ -276,15 +324,21 @@ impl DesktopHost {
 }
 impl Drop for DesktopHost {
     fn drop(&mut self) {
-        DESTINATION.set(HWND::default());
-        DESKTOP_ACTIVE.set(false);
+        let last = WINDOWS.with(|group| {
+            let mut group = group.borrow_mut();
+            group.retain(|h| *h != self.hwnd);
+            group.is_empty()
+        });
         // SAFETY: one successful hook registration, owned UI thread, live HWND.
         unsafe {
             let _ = KillTimer(Some(self.hwnd), SETTLE);
             if self.retries.get() != 0 {
                 let _ = KillTimer(Some(self.hwnd), RETRY);
             }
-            let _ = UnhookWinEvent(self.events);
+            if last {
+                DESKTOP_ACTIVE.set(false);
+                let _ = UnhookWinEvent(HOOK.replace(HWINEVENTHOOK::default()));
+            }
         }
     }
 }

@@ -4,9 +4,11 @@ mod card;
 mod index;
 mod jobs;
 mod layout;
+mod manager;
 mod model;
 mod shell;
 mod state;
+mod title;
 mod watch;
 mod watch_io;
 use desktop_host::{
@@ -19,7 +21,7 @@ use jobs::{IMAGES, LISTED, OPENED, Workers};
 use layout::{Grid, Hit, MAX, MIN, START, px, rect};
 use state::State;
 use std::{
-    cell::{Cell, OnceCell, RefCell},
+    cell::{Cell, RefCell},
     path::PathBuf,
     rc::{Rc, Weak},
 };
@@ -39,21 +41,19 @@ const TITLE: PCWSTR = w!("DesktopTiles");
 const STATS: u32 = WM_APP + 10;
 const SNAPSHOT: u32 = WM_APP + 13;
 
-thread_local! {
-    static APP:OnceCell<Weak<App>>=const{OnceCell::new()};
-}
 struct App {
     h: HWND,
     host: DesktopHost,
     workers: Workers,
     frame: Frame,
-    graphics: Graphics,
+    graphics: Rc<Graphics>,
     state: RefCell<State>,
     pressed: Cell<Option<Hit>>,
     drag: Cell<Option<f32>>,
     minimized: Cell<bool>,
     picking: Cell<bool>,
     diagnostics: bool,
+    _window: Window,
 }
 impl App {
     fn grid(&self) -> Grid {
@@ -73,7 +73,7 @@ impl App {
         if !forced && size == state.size() && dpi == grid.dpi {
             return Ok(());
         }
-        let next = Grid::new(size, dpi, grid.count, 0);
+        let next = Grid::with_view(size, dpi, grid.count, 0, grid.list);
         let row = grid.resized_row(next, state.selected.index());
         state.layout(size, dpi, row, &self.workers);
         drop(state);
@@ -81,13 +81,51 @@ impl App {
         self.drag.set(None);
         self.frame.invalidate(None)
     }
+    fn fold(&self) -> Result<()> {
+        let g = self.grid();
+        let previous = self.state.borrow().expanded;
+        let size = self.frame.size()?;
+        let height = match previous {
+            Some((cy, dpi)) => {
+                ((cy as i64 * g.dpi as i64 + dpi as i64 / 2) / dpi as i64).clamp(1, 4096) as i32
+            }
+            None => px(layout::FOLDED, g.dpi),
+        };
+        self.state.borrow_mut().expanded = if previous.is_some() {
+            None
+        } else {
+            Some((size.cy, g.dpi))
+        };
+        // SAFETY: only resize our live window, reentrant layout holds no borrows.
+        if let Err(e) = unsafe {
+            SetWindowPos(
+                self.h,
+                None,
+                0,
+                0,
+                size.cx,
+                height,
+                SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOMOVE,
+            )
+        } {
+            self.state.borrow_mut().expanded = previous;
+            return Err(e);
+        }
+        Ok(())
+    }
     fn pick(&self) -> Result<()> {
-        if self.picking.replace(true) {
+        let Some(owner) = manager::current() else {
+            return Ok(());
+        };
+        if owner.modal.replace(true) {
             return Ok(());
         }
         // A modal COM dialog pumps messages. Do not borrow the card across Show.
+        self.picking.set(true);
         let result = shell::pick(self.h);
+        owner.modal.set(false);
         self.picking.set(false);
+        self.host.show()?;
         match result {
             Ok(Some(dir)) => self.state.borrow_mut().bind(dir, &self.workers),
             Ok(None) => return Ok(()),
@@ -96,19 +134,64 @@ impl App {
         self.frame.invalidate(None)
     }
     fn click(&self, hit: Hit) -> Result<()> {
+        let Some(owner) = manager::current() else {
+            return Ok(());
+        };
         if matches!(hit, Hit::Folder | Hit::Choose) {
             return self.pick();
         }
-        if hit == Hit::Close {
-            // SAFETY: end the owning thread's pump. RAII releases COM and the HWND.
-            unsafe {
-                PostQuitMessage(0);
+        match hit {
+            Hit::Close => {
+                if !self.picking.get() {
+                    owner.remove(self.h)
+                }
+                return Ok(());
             }
-            return Ok(());
+            Hit::Add => {
+                if owner.add(None).is_err() {
+                    self.state.borrow_mut().notice = Some("无法创建卡片");
+                    self.frame.invalidate(None)?;
+                }
+                return Ok(());
+            }
+            Hit::Fold => return self.fold(),
+            Hit::Edit => {
+                if owner.modal.replace(true) {
+                    return Ok(());
+                }
+                self.picking.set(true);
+                let initial = self.state.borrow().custom.clone().unwrap_or_default();
+                let result = title::edit(self.h, initial);
+                owner.modal.set(false);
+                self.picking.set(false);
+                match result {
+                    Ok(Some(name)) => {
+                        self.state.borrow_mut().custom = (!name.is_empty()).then_some(name)
+                    }
+                    Ok(None) => {}
+                    Err(_) => self.state.borrow_mut().notice = Some("无法打开名称编辑器"),
+                }
+                self.host.show()?;
+                return self.frame.invalidate(None);
+            }
+            _ => {}
         }
         let changed = {
             let mut s = self.state.borrow_mut();
             match hit {
+                Hit::Lock => {
+                    s.locked = !s.locked;
+                    true
+                }
+                Hit::View => {
+                    let g = s.grid;
+                    let size = s.size();
+                    let next = Grid::with_view(size, g.dpi, g.count, 0, !g.list);
+                    let row = g.resized_row(next, s.selected.index());
+                    s.grid = next;
+                    s.layout(size, g.dpi, row, &self.workers);
+                    true
+                }
                 Hit::Sort => s.resort(),
                 Hit::Refresh => {
                     if let Some(p) = s.path.clone() {
@@ -153,7 +236,7 @@ impl App {
             .filter(|&hit| hit != Hit::Empty)
         {
             self.frame.invalidate(Some(grid.area(grid.button(hit))))?;
-            if !matches!(hit, Hit::Item(_)) {
+            if !grid.folded() && !matches!(hit, Hit::Item(_)) {
                 self.frame.invalidate(Some(grid.area(rect(
                     15.,
                     grid.height - 38.,
@@ -218,7 +301,11 @@ impl App {
                     else {
                         return Ok(());
                     };
+                    let old_count = s.grid.count;
                     s.install(result, &self.workers);
+                    if s.expanded.is_some() && (old_count == 0) == (s.grid.count == 0) {
+                        return Ok(());
+                    }
                     self.pressed.set(None);
                     self.drag.set(None);
                 }
@@ -227,6 +314,9 @@ impl App {
                         return Ok(());
                     };
                     s.install_icons(icons);
+                    if s.expanded.is_some() {
+                        return Ok(());
+                    }
                     let grid = s.grid;
                     drop(s);
                     return self.frame.invalidate(Some(grid.area(rect(
@@ -302,6 +392,11 @@ impl App {
                 .and_then(|list| list.at(0))
                 .map_or(0, |e| e.modified),
             24 => self.workers.files.wakeups(),
+            25 => s.grid.list as u64,
+            26 => s.locked as u64,
+            27 => s.expanded.is_some() as u64,
+            28 => manager::current().map_or(0, |x| x.count()) as u64,
+            29 => s.custom.as_ref().map_or(0, |x| x.chars().count()) as u64,
             _ => return LRESULT(-1),
         };
         LRESULT(v as isize)
@@ -309,19 +404,30 @@ impl App {
 }
 
 fn handle(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> Result<Option<LRESULT>> {
-    if matches!(m, WM_CLOSE | WM_DESTROY) {
-        // SAFETY: exit only the UI loop. Its owner drops the application before Window.
-        unsafe { PostQuitMessage(0) }
-        return Ok(Some(LRESULT(0)));
-    }
-    let Some(a) = APP.with(|slot| slot.get().and_then(Weak::upgrade)) else {
+    let Some(owner) = manager::current() else {
         return Ok(None);
     };
+    let Some(a) = owner.get(h) else {
+        return Ok(None);
+    };
+    if matches!(m, WM_CLOSE | WM_DESTROY) {
+        if m == WM_DESTROY || !a.picking.get() {
+            owner.remove(h)
+        }
+        return Ok(Some(LRESULT(0)));
+    }
     if a.host.handle(m, w)? {
         return Ok(Some(LRESULT(0)));
     }
     let p = point(l);
     match m {
+        WM_SYSCOMMAND
+            if matches!(w.0 as u32 & 0xfff0, SC_MOVE | SC_SIZE)
+                && (a.state.borrow().locked
+                    || (a.grid().folded() && w.0 as u32 & 0xfff0 == SC_SIZE)) =>
+        {
+            return Ok(Some(LRESULT(0)));
+        }
         WM_MOUSEACTIVATE => return Ok(Some(LRESULT(MA_NOACTIVATE as isize))),
         WM_ERASEBKGND => return Ok(Some(LRESULT(1))),
         WM_NCHITTEST => {
@@ -330,7 +436,9 @@ fn handle(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> Result<Option<LRESULT>> {
             unsafe {
                 ScreenToClient(h, &mut pos).ok()?;
             }
-            return Ok(Some(LRESULT(a.grid().nonclient(pos) as isize)));
+            return Ok(Some(LRESULT(
+                a.grid().nonclient(pos, a.state.borrow().locked) as isize,
+            )));
         }
         WM_GETMINMAXINFO if l.0 != 0 => {
             let dpi = a.grid().dpi;
@@ -338,7 +446,14 @@ fn handle(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> Result<Option<LRESULT>> {
             let info = unsafe { &mut *(l.0 as *mut MINMAXINFO) };
             info.ptMinTrackSize = POINT {
                 x: px(MIN.0, dpi),
-                y: px(MIN.1, dpi),
+                y: px(
+                    if a.state.borrow().expanded.is_some() {
+                        layout::FOLDED
+                    } else {
+                        MIN.1
+                    },
+                    dpi,
+                ),
             };
             info.ptMaxTrackSize = POINT {
                 x: px(MAX.0, dpi).min(4096),
@@ -354,14 +469,21 @@ fn handle(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> Result<Option<LRESULT>> {
             }
         }
         WM_MOUSELEAVE => a.hover(None)?,
-        WM_MOUSEWHEEL => {
+        WM_MOUSEWHEEL if !a.grid().folded() => {
             let delta = (w.0 >> 16) as i16 as i32;
             if a.state.borrow_mut().wheel(delta, &a.workers) {
                 a.pressed.set(None);
                 a.frame.invalidate(None)?;
             }
         }
-        WM_LBUTTONDOWN => a.down(p)?,
+        WM_NCLBUTTONDOWN => {
+            a.host.reveal()?;
+            return Ok(None);
+        }
+        WM_LBUTTONDOWN => {
+            a.host.reveal()?;
+            a.down(p)?
+        }
         WM_LBUTTONUP => a.up(p)?,
         WM_LBUTTONDBLCLK => {
             if let Some(Hit::Item(i)) = a.grid().hit(p)
@@ -428,7 +550,9 @@ fn handle(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> Result<Option<LRESULT>> {
             a.change_layout(Some(dpi), true)?;
         }
         WM_DEVICECHANGE if matches!(w.0 as u32, DBT_DEVICEARRIVAL | DBT_DEVICEREMOVECOMPLETE) => {
-            a.workers.files.volumes_changed();
+            if owner.first(h) {
+                a.workers.files.volumes_changed();
+            }
             return Ok(None);
         }
         WM_THEMECHANGED | WM_SETTINGCHANGE => {
@@ -460,75 +584,33 @@ unsafe extern "system" fn procedure(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LR
         }
     }
 }
-fn run(path: Option<PathBuf>, diagnostics: bool) -> Result<()> {
+fn run(paths: Vec<PathBuf>, diagnostics: bool) -> Result<()> {
     // SAFETY: set awareness before the first HWND and before initializing Shell.
     unsafe {
         SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2)
             .or_else(|_| SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE))?;
     }
     let _com = shell::Apartment::start(COINIT_APARTMENTTHREADED)?;
-    // SAFETY: static callback and strings. Window owns this independent HWND.
-    let window = unsafe {
-        let dpi = GetDpiForSystem().max(96);
-        let width = px(START.0, dpi);
-        let height = px(START.1, dpi);
-        let left = ((GetSystemMetrics(SM_CXSCREEN) - width) / 2).max(0);
-        let top = ((GetSystemMetrics(SM_CYSCREEN) - height) / 3).max(0);
-        Window::create(
-            CLASS,
-            TITLE,
-            Some(procedure),
-            RECT {
-                left,
-                top,
-                right: left + width,
-                bottom: top + height,
-            },
-            WS_EX_LAYERED,
-            CS_DBLCLKS,
-        )?
-    };
-    let h = window.handle();
-    // SAFETY: owned by the Window guard until after App drops.
-    let dpi = unsafe { GetDpiForWindow(h) };
-    if dpi == 0 {
-        return Err(E_FAIL.into());
+    let owner = manager::Manager::start(diagnostics)?;
+    if paths.is_empty() {
+        owner.add(None)?
     }
-    let frame = Frame::new(h);
-    let state = State::new(frame.size()?, dpi, system_dark());
-    let app = Rc::new(App {
-        h,
-        host: DesktopHost::attach(h, Strategy::Anchor)?,
-        workers: Workers::start(h).map_err(|e| Error::new(E_FAIL, e.to_string()))?,
-        state: RefCell::new(state),
-        frame,
-        graphics: Graphics::new()?,
-        pressed: Cell::new(None),
-        drag: Cell::new(None),
-        minimized: Cell::new(false),
-        picking: Cell::new(false),
-        diagnostics,
-    });
-    APP.with(|slot| slot.set(Rc::downgrade(&app)))
-        .map_err(|_| Error::from(E_UNEXPECTED))?;
-    if let Some(dir) = path {
-        app.state.borrow_mut().bind(dir, &app.workers);
+    for path in paths {
+        owner.add(Some(path))?
     }
-    app.host.show()?;
-    app.change_layout(None, true)?;
     message_loop()
 }
 fn main() {
     let mut diagnostics = false;
-    let mut path = None;
+    let mut paths = Vec::new();
     for arg in std::env::args_os().skip(1) {
         if arg == "--diagnostics" {
             diagnostics = true
-        } else if path.is_none() {
-            path = Some(PathBuf::from(arg))
+        } else {
+            paths.push(PathBuf::from(arg))
         }
     }
-    if let Err(e) = run(path, diagnostics) {
+    if let Err(e) = run(paths, diagnostics) {
         if !diagnostics {
             let msg: Vec<u16> = format!("DesktopTiles 未能运行\n{e}\0")
                 .encode_utf16()

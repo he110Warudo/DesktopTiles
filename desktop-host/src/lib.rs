@@ -42,7 +42,17 @@ impl Window {
                 ..Default::default()
             };
             if RegisterClassW(&class) == 0 {
-                return Err(Error::from_thread());
+                let err = GetLastError();
+                let mut existing = WNDCLASSW::default();
+                if err != ERROR_CLASS_ALREADY_EXISTS {
+                    return Err(Error::from(err));
+                }
+                GetClassInfoW(Some(class.hInstance), class_name, &mut existing)?;
+                if existing.lpfnWndProc.map(|f| f as usize) != procedure.map(|f| f as usize)
+                    || existing.style != style
+                {
+                    return Err(Error::from(E_UNEXPECTED));
+                }
             }
             Ok(Self(CreateWindowExW(
                 WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | extra,

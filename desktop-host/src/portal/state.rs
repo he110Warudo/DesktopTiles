@@ -11,9 +11,12 @@ use windows::Win32::Foundation::SIZE;
 
 pub struct Picture {
     pub id: u64,
-    pub pixels: Pixels,
+    pub pixels: Arc<Pixels>,
 }
 pub struct State {
+    pub custom: Option<String>,
+    pub locked: bool,
+    pub expanded: Option<(i32, u32)>,
     pub path: Option<PathBuf>,
     pub listing: Option<Arc<Listing>>,
     pub subscription: Option<Subscription>,
@@ -37,6 +40,9 @@ pub struct State {
 impl State {
     pub fn new(size: SIZE, dpi: u32, dark: bool) -> Self {
         Self {
+            custom: None,
+            locked: false,
+            expanded: None,
             path: None,
             listing: None,
             problem: None,
@@ -59,6 +65,9 @@ impl State {
         }
     }
     pub fn title(&self) -> String {
+        if let Some(title) = &self.custom {
+            return title.clone();
+        }
         self.path
             .as_ref()
             .map(|path| {
@@ -77,13 +86,16 @@ impl State {
     }
     pub fn layout(&mut self, size: SIZE, dpi: u32, row: usize, workers: &Workers) {
         let count = self.listing.as_ref().map_or(0, |l| l.items.len());
-        self.grid = Grid::new(size, dpi, count, row);
+        self.grid = Grid::with_view(size, dpi, count, row, self.grid.list);
         self.hover = None;
         self.last_click = None;
         self.request_icons(workers);
     }
     fn request_icons(&mut self, workers: &Workers) {
         workers.icons.cancel();
+        if self.expanded.is_some() {
+            return;
+        }
         let Some(list) = &self.listing else { return };
         let mut keys = Vec::new();
         let mut seen = HashSet::new();

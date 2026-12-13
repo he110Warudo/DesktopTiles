@@ -13,6 +13,13 @@ public static class Picker {
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h,out uint pid);
     [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern int GetClassNameW(IntPtr h,StringBuilder text,int length);
     [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern IntPtr SendMessageTimeoutW(IntPtr h,uint m,IntPtr w,string text,uint flags,uint timeout,out IntPtr result);
+    public static bool SetTitle(IntPtr dialog,uint expected,string name){
+        uint pid;
+        var edit=GetDlgItem(dialog,100);
+        GetWindowThreadProcessId(edit,out pid);
+        IntPtr result;
+        return pid==expected && SendMessageTimeoutW(edit,12,IntPtr.Zero,name,2,2000,out result)!=IntPtr.Zero && result!=IntPtr.Zero;
+    }
     public static bool SetFolder(IntPtr dialog,uint expected,string folder){
         IntPtr edit=IntPtr.Zero;
         uint pid;

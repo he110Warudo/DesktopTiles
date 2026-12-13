@@ -101,3 +101,26 @@ fn embedded_child_is_lost_with_test_parent() -> Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn group_keeps_one_hook_and_can_reveal_a_peer_without_crossing_an_app() -> Result<()> {
+    let anchor = fixture()?;
+    let app = fixture()?;
+    let a = fixture()?;
+    let b = fixture()?;
+    let first = DesktopHost::attach(a.0, Strategy::Anchor)?;
+    let hook = HOOK.get();
+    let second = DesktopHost::attach(b.0, Strategy::Anchor)?;
+    assert_eq!(hook, HOOK.get());
+    first.reconcile(|| Some(anchor.0))?;
+    second.reconcile(|| Some(anchor.0))?;
+    assert!(immediately_above(b.0, a.0));
+    first.reveal()?;
+    assert!(immediately_above(a.0, b.0));
+    assert!(immediately_above(app.0, a.0));
+    drop(first);
+    assert_eq!(hook, HOOK.get());
+    drop(second);
+    assert!(HOOK.get().is_invalid());
+    Ok(())
+}
