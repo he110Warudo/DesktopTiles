@@ -164,6 +164,7 @@ impl Tray {
                 },
             ),
             (0, ""),
+            (7, "自动排列未锁定卡片(&A)"),
             (5, "设置…"),
             (0, ""),
             (6, "保存并退出"),
@@ -183,6 +184,19 @@ impl Tray {
                 return Ok(());
             }
             4 => owner.lock_all(!owner.all_locked())?,
+            7 => {
+                if !owner.arrange()? && !owner.diagnostics {
+                    // SAFETY: static message on our controller, no application borrow held.
+                    unsafe {
+                        MessageBoxW(
+                            Some(self.hwnd()),
+                            w!("未更改布局。请先恢复最小化卡片，或留出更多屏幕空间。"),
+                            TITLE,
+                            MB_OK | MB_ICONINFORMATION,
+                        );
+                    }
+                }
+            }
             5 => {
                 let theme = owner.settings.borrow().theme;
                 let Some((theme, start)) =
@@ -274,7 +288,7 @@ impl Tray {
                         unsafe { Shell_NotifyIconGetRect(&id) }.is_ok() as isize
                     ));
                 }
-                1..=6 => w.0,
+                1..=7 => w.0,
                 _ => return zero,
             },
             _ => return None,

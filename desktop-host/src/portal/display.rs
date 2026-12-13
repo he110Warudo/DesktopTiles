@@ -199,6 +199,140 @@ pub fn place(h: HWND, r: Rect) -> Result<()> {
     }
     Ok(())
 }
+fn snapped(r: Rect, work: Rect, dpi: u32, grid: bool, edges: bool) -> Rect {
+    let step = px(16, dpi);
+    let limit = px(10, dpi) as u32;
+    let axis = |n: i32, start: i32, span: i32, length: i32| {
+        let end = start + span - length;
+        if edges && n.abs_diff(start) <= limit {
+            return start;
+        }
+        if edges && n.abs_diff(end) <= limit {
+            return end;
+        }
+        if grid && (start..=end).contains(&n) {
+            return (start + ((n - start + step / 2) / step) * step).min(end);
+        }
+        n
+    };
+    Rect {
+        x: axis(r.x, work.x, work.w, r.w),
+        y: axis(r.y, work.y, work.h, r.h),
+        ..r
+    }
+}
+pub fn work_area(h: HWND) -> Result<Rect> {
+    // SAFETY: immediate query of a borrowed monitor for a live card.
+    let (_, work) = display(unsafe { MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST) })?;
+    Ok(work)
+}
+
+// Try row starts immediately below existing cards, skipping occupied spans.
+// The caller prepares the entire arrangement before it moves any window.
+pub fn free_slot(mut card: Rect, work: Rect, occupied: &[Rect], gap: i32) -> Option<Rect> {
+    let mut rows = vec![work.y];
+    for r in occupied {
+        let y = r.y + r.h + gap;
+        if y > work.y && y + card.h <= work.y + work.h {
+            rows.push(y);
+        }
+    }
+    rows.sort_unstable();
+    rows.dedup();
+    let mut spans = occupied.to_vec();
+    spans.sort_unstable_by_key(|r| r.x);
+    for y in rows {
+        card.y = y;
+        card.x = work.x;
+        if y + card.h > work.y + work.h {
+            break;
+        }
+        for r in &spans {
+            if r.y >= y + card.h + gap
+                || r.y + r.h + gap <= y
+                || r.x + r.w <= work.x
+                || r.x >= work.x + work.w
+            {
+                continue;
+            }
+            if card.x + card.w + gap <= r.x {
+                break;
+            }
+            card.x = card.x.max(r.x + r.w + gap);
+        }
+        if card.x + card.w <= work.x + work.w {
+            return Some(card);
+        }
+    }
+    None
+}
+#[test]
+fn arrange_respects_obstacles_and_full_screen() {
+    let work = Rect {
+        x: -1000,
+        y: 80,
+        w: 1000,
+        h: 500,
+    };
+    let card = Rect {
+        w: 490,
+        h: 240,
+        ..work
+    };
+    let right = free_slot(card, work, &[card], 20).unwrap();
+    assert_eq!(right.x, -490);
+    let next = free_slot(card, work, &[right, card], 20).unwrap();
+    assert_eq!(next.y, 340);
+    assert!(free_slot(card, work, &[work], 20).is_none());
+}
+
+pub fn snap(h: HWND, w: &Widget) -> Result<()> {
+    if !w.snap_grid && !w.snap_edges {
+        return Ok(());
+    }
+    let work = work_area(h)?;
+    place(
+        h,
+        snapped(bounds(h)?, work, dpi(h), w.snap_grid, w.snap_edges),
+    )
+}
+#[test]
+fn snap_relative_to_negative_work_area() {
+    let work = Rect {
+        x: -1920,
+        y: 40,
+        w: 1920,
+        h: 1040,
+    };
+    let r = Rect {
+        x: -1892,
+        y: 56,
+        w: 501,
+        h: 400,
+    };
+    assert_eq!(
+        snapped(r, work, 144, true, true),
+        Rect {
+            x: -1896,
+            y: 64,
+            ..r
+        }
+    );
+    let near = Rect {
+        x: -510,
+        y: 688,
+        ..r
+    };
+    assert_eq!(
+        snapped(near, work, 120, true, true),
+        Rect {
+            x: -501,
+            y: 680,
+            ..r
+        }
+    );
+    assert_eq!(snapped(near, work, 120, false, false), near);
+}
 pub fn remember(h: HWND, w: &mut Widget) -> Result<()> {
     let r = bounds(h)?;
     // SAFETY: monitor handle is borrowed from the OS.

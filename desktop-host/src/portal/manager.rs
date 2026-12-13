@@ -76,6 +76,43 @@ impl Manager {
         }
         Ok(())
     }
+    pub fn arrange(&self) -> Result<bool> {
+        let mut fixed = Vec::new();
+        let mut movable = Vec::new();
+        for app in self.windows() {
+            // SAFETY: inspect only owned windows, without borrowing the registry.
+            if app.moving.get() || unsafe { IsIconic(app.h) }.as_bool() {
+                return Ok(false);
+            }
+            let r = display::bounds(app.h)?;
+            if app.state.borrow().locked {
+                fixed.push(r);
+            } else {
+                movable.push((app, r));
+            }
+        }
+        movable.sort_by_cached_key(|(app, r)| {
+            (std::cmp::Reverse(r.h), app.state.borrow().saved.id.clone())
+        });
+        let mut planned = Vec::new();
+        for (app, r) in movable {
+            let work = display::work_area(app.h)?;
+            let Some(slot) = display::free_slot(r, work, &fixed, px(12, display::dpi(app.h)))
+            else {
+                return Ok(false);
+            };
+            fixed.push(slot);
+            planned.push((app, slot));
+        }
+        for (app, r) in planned {
+            display::place(app.h, r)?;
+            let mut w = app.state.borrow().saved.clone();
+            w.collapsed = app.state.borrow().expanded.is_some();
+            display::remember(app.h, &mut w)?;
+            app.state.borrow_mut().saved = w;
+        }
+        Ok(true)
+    }
     pub fn all_locked(&self) -> bool {
         self.cards
             .borrow()

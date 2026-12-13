@@ -87,7 +87,7 @@ impl State {
         }
     }
     pub fn layout(&mut self, size: SIZE, dpi: u32, row: usize, workers: &Workers) {
-        let count = self.listing.as_ref().map_or(0, |l| l.items.len());
+        let count = self.listing.as_ref().map_or(0, |l| l.order.len());
         self.grid = Grid::with_view(size, dpi, count, row, self.grid.list);
         self.hover = None;
         self.last_click = None;
@@ -147,7 +147,9 @@ impl State {
         self.wheel = 0;
         self.layout(self.size(), self.grid.dpi, 0, workers);
         self.subscription = workers.files.subscribe(path, self.sort, workers.hwnd);
-        self.pending = self.subscription.is_some();
+        self.pending = self.subscription.as_ref().is_some_and(|sub| {
+            self.saved.filter.is_empty() || sub.filter(self.saved.filter.clone())
+        });
         if !self.pending {
             self.problem = Some(Problem::Unavailable)
         }

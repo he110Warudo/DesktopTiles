@@ -9,6 +9,7 @@ mod layout;
 mod manager;
 mod model;
 mod recovery;
+mod search;
 mod settings;
 mod shell;
 mod state;
@@ -146,10 +147,61 @@ impl App {
         }
         self.frame.invalidate(None)
     }
+    fn set_query(&self, text: String) -> Result<()> {
+        let mut s = self.state.borrow_mut();
+        if s.saved.filter != text {
+            if let Some(sub) = &s.subscription {
+                if !sub.filter(text.clone()) {
+                    s.notice = Some("筛选暂不可用");
+                    drop(s);
+                    return self.frame.invalidate(None);
+                }
+                s.pending = true;
+            }
+            s.saved.filter = text;
+            s.notice = None;
+            s.selected = Default::default();
+            s.listing = None;
+            let (size, dpi) = (s.size(), s.grid.dpi);
+            s.layout(size, dpi, 0, &self.workers);
+        }
+        drop(s);
+        self.frame.invalidate(None)
+    }
     fn click(&self, hit: Hit) -> Result<()> {
         let Some(owner) = manager::current() else {
             return Ok(());
         };
+        if hit == Hit::Search {
+            if owner.modal.replace(true) {
+                return Ok(());
+            }
+            self.picking.set(true);
+            let initial = self.state.borrow().saved.clone();
+            let result = search::show(self.h, &initial);
+            owner.modal.set(false);
+            self.picking.set(false);
+            self.host.show()?;
+            if let Some(o) = result? {
+                {
+                    let mut state = self.state.borrow_mut();
+                    state.saved.snap_edges = o.edges;
+                    state.saved.snap_grid = o.grid;
+                    state.saved.palette = o.palette;
+                }
+                self.set_query(o.text)?;
+            }
+            return Ok(());
+        }
+        if hit == Hit::Choose && self.state.borrow().pending {
+            return Ok(());
+        }
+        if hit == Hit::Choose
+            && self.state.borrow().listing.is_some()
+            && !self.state.borrow().saved.filter.is_empty()
+        {
+            return self.set_query(String::new());
+        }
         if matches!(hit, Hit::Folder | Hit::Choose) {
             return self.pick();
         }
@@ -419,6 +471,7 @@ impl App {
                     | Hit::Edit
                     | Hit::Folder
                     | Hit::Choose
+                    | Hit::Search
                     | Hit::Sort
                     | Hit::Lock
                     | Hit::View
@@ -584,6 +637,9 @@ fn handle(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> Result<Option<LRESULT>> {
         a.moving.set(false);
         let mut config = a.state.borrow().saved.clone();
         config.collapsed = a.state.borrow().expanded.is_some();
+        if !a.state.borrow().locked {
+            display::snap(h, &config)?;
+        }
         if display::remember(h, &mut config).is_ok() {
             a.state.borrow_mut().saved = config;
             owner.save()?;

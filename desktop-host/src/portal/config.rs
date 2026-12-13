@@ -126,6 +126,9 @@ pub struct Widget {
     pub show_hidden: bool,
     pub show_extensions: bool,
     pub filter: String,
+    pub snap_grid: bool,
+    pub snap_edges: bool,
+    pub palette: u8,
 }
 impl Default for Widget {
     fn default() -> Self {
@@ -145,6 +148,9 @@ impl Default for Widget {
             show_hidden: false,
             show_extensions: true,
             filter: String::new(),
+            snap_grid: false,
+            snap_edges: false,
+            palette: 0,
         }
     }
 }
@@ -163,6 +169,12 @@ impl Widget {
         }
     }
     pub fn normalize(&mut self) {
+        if self.palette > 2 {
+            self.palette = 0;
+        }
+        if self.filter.encode_utf16().count() > 160 || self.filter.contains('\0') {
+            self.filter.clear();
+        }
         self.appearance.opacity = self.appearance.opacity.clamp(0.35, 1.);
         self.appearance.icon_size = self.appearance.icon_size.clamp(20, 96);
         self.appearance.corner_radius = self.appearance.corner_radius.clamp(0, 32);

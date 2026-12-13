@@ -23,7 +23,12 @@ pub fn draw(c: &Canvas, g: &Graphics, s: &mut State) {
     let pair = |light, dark| if s.dark { dark } else { light };
     let ink = color(pair(0x142c43, 0xf2f7ff), 1.);
     let dim = color(pair(0x46627b, 0xb4c7dc), 1.);
-    let accent = color(pair(0x0067b5, 0x73ccff), 1.);
+    let (accent, background) = match s.saved.palette {
+        1 => (pair(0x006b54, 0x72e5c1), pair(0xecfaf4, 0x102d2c)),
+        2 => (pair(0x6940b4, 0xd1baff), pair(0xf5f1ff, 0x271e3d)),
+        _ => (pair(0x0067b5, 0x73ccff), pair(0xf7fbff, 0x142336)),
+    };
+    let accent = color(accent, 1.);
     let tint = |a| D2D1_COLOR_F { a, ..accent };
     let rule = color(pair(0x365679, 0xc3ddfa), 0.16);
     let outer = rect(1., 1., w - 2., h - 2.);
@@ -32,10 +37,7 @@ pub fn draw(c: &Canvas, g: &Graphics, s: &mut State) {
     c.fill(
         outer,
         radius,
-        color(
-            style.color.unwrap_or(pair(0xf7fbff, 0x142336)),
-            style.opacity,
-        ),
+        color(style.color.unwrap_or(background), style.opacity),
     );
     c.outline(outer, radius, color(pair(0x59779b, 0xd4edff), 0.44), 1.);
     let line = 96. / grid.dpi as f32;
@@ -92,22 +94,29 @@ pub fn draw(c: &Canvas, g: &Graphics, s: &mut State) {
         );
     }
     c.text(&s.title(), &g.title, rect(63., 10., w - 258., 36.), ink);
+    let search = grid.button(Hit::Search);
+    let filtering = !s.saved.filter.is_empty();
+    if filtering || s.hover == Some(Hit::Search) {
+        c.fill(search, 8., tint(if filtering { 0.22 } else { 0.12 }));
+    }
+    c.text(
+        if filtering { "\u{e71c}" } else { "\u{e721}" },
+        &g.symbol,
+        search,
+        accent,
+    );
     if grid.count > 0 {
         let r = grid.button(Hit::Sort);
-        let hot = s.hover == Some(Hit::Sort);
-        c.fill(r, 8., tint(if hot { 0.18 } else { 0.075 }));
-        c.text(
-            "\u{e8cb}",
-            &g.symbol,
-            rect(r.left + 6., r.top, 21., 32.),
-            accent,
+        c.fill(
+            r,
+            8.,
+            tint(if s.hover == Some(Hit::Sort) {
+                0.18
+            } else {
+                0.075
+            }),
         );
-        c.text(
-            s.sort.title(),
-            &g.label,
-            rect(r.left + 32., r.top, 35., 32.),
-            accent,
-        );
+        c.text(s.sort.title(), &g.filename, r, accent);
     }
     if grid.folded() {
         return;
@@ -222,6 +231,8 @@ pub fn draw(c: &Canvas, g: &Graphics, s: &mut State) {
             p.label()
         } else if s.path.is_none() {
             "在桌面查看文件夹"
+        } else if filtering {
+            "没有匹配的项目"
         } else if s.listing.as_ref().is_some_and(|l| l.skipped > 0) {
             "没有可显示的项目"
         } else {
@@ -252,7 +263,16 @@ pub fn draw(c: &Canvas, g: &Graphics, s: &mut State) {
                 1.,
             ),
         );
-        c.text("选择文件夹", &g.filename, choose, color(0xffffff, 1.));
+        c.text(
+            if filtering && s.listing.is_some() {
+                "清除筛选"
+            } else {
+                "选择文件夹"
+            },
+            &g.filename,
+            choose,
+            color(0xffffff, 1.),
+        );
     }
     let hovered = s.hover;
     let hint = if s.opening {
@@ -282,6 +302,7 @@ pub fn draw(c: &Canvas, g: &Graphics, s: &mut State) {
             }
             Some(Hit::Fold) => "折叠卡片",
             Some(Hit::Folder) => "选择文件夹",
+            Some(Hit::Search) => "搜索、配色与吸附",
             Some(Hit::Sort) if grid.count > 0 => "切换排序方式",
             Some(Hit::Refresh) if s.path.is_some() => "重新读取文件夹",
             Some(Hit::Close) => "关闭卡片",
@@ -300,7 +321,14 @@ pub fn draw(c: &Canvas, g: &Graphics, s: &mut State) {
     {
         file.name.to_string_lossy().into_owned()
     } else if let Some(list) = &s.listing {
-        if list.skipped > 0 {
+        if filtering {
+            format!(
+                "{} / {} 项 · {}",
+                grid.count,
+                list.items.len(),
+                s.saved.filter
+            )
+        } else if list.skipped > 0 {
             format!("{} 个项目 · {} 个未显示", grid.count, list.skipped)
         } else {
             if grid.max_row > 0 {

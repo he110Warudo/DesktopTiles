@@ -1,6 +1,6 @@
 # DesktopTiles
 
-**分阶段版本位于 `desktop-host` 包，当前为 [Phase 8 多显示器与系统恢复](desktop-host/DISPLAYS.md)。** 运行 `dist/phase8/DesktopTiles.exe` 后返回桌面，点击“选择文件夹”。也可在仓库根目录执行 `cargo run --manifest-path desktop-host/Cargo.toml --locked --release --bin DesktopTiles`。右键托盘图标可新建、显示、隐藏或锁定全部卡片，也可设置主题与登录启动。[文件交互](desktop-host/TRANSFER.md) 支持系统拖放，右键文件打开原生菜单，右键左上角文件夹可粘贴。右下角加号新建卡片，左上角文件夹切换绑定。每张卡片独立管理名称、位置、尺寸、锁定、折叠、视图和排序。[配置与恢复](desktop-host/CONFIG.md) 沿用 Phase 5。底部电源按钮保存并退出，重启自动恢复。[多卡片操作](desktop-host/CARDS.md) 见前一阶段。旧预览版与新版本请勿同时使用同一配置，独立试用可传入 `--portable`。
+**分阶段版本位于 `desktop-host` 包，当前为 [Phase 9 卡片搜索与布局工具](desktop-host/SEARCH.md)。** 运行 `dist/phase9/DesktopTiles.exe` 后返回桌面，点击“选择文件夹”。也可在仓库根目录执行 `cargo run --manifest-path desktop-host/Cargo.toml --locked --release --bin DesktopTiles`。点击卡片上的放大镜可搜索文件、切换配色和设置吸附。右键托盘图标可自动排列未锁定卡片，也可新建、显示、隐藏或锁定全部卡片，也可设置主题与登录启动。[文件交互](desktop-host/TRANSFER.md) 支持系统拖放，右键文件打开原生菜单，右键左上角文件夹可粘贴。右下角加号新建卡片，左上角文件夹切换绑定。每张卡片独立管理名称、位置、尺寸、锁定、折叠、视图和排序。[配置与恢复](desktop-host/CONFIG.md) 沿用 Phase 5。底部电源按钮保存并退出，重启自动恢复。[多卡片操作](desktop-host/CARDS.md) 见前一阶段。旧预览版与新版本请勿同时使用同一配置，独立试用可传入 `--portable`。
 
 [Phase 0 桌面集成验证](desktop-host/README.md) 与 [Phase 1 原生渲染验证](desktop-host/RENDERING.md) 仍可单独构建。[Phase 2 目录映射](desktop-host/PORTAL.md) 和 [Phase 3 目录监听](desktop-host/WATCHING.md) 保留各自的实测结果。各阶段记录只适用于对应的构建。根目录原有的 `Cargo.toml` 和 `dist/DesktopTiles.exe` 对应下方的预览版。
 

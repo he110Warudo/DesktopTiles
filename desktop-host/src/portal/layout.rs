@@ -31,6 +31,7 @@ pub enum Hit {
     Fold,
     View,
     Folder,
+    Search,
     Sort,
     Refresh,
     Close,
@@ -139,7 +140,8 @@ impl Grid {
             Hit::Exit => rect(self.width - 188., self.height - 36., 32., 28.),
             Hit::Add => rect(self.width - 48., self.height - 36., 32., 28.),
             Hit::Folder => rect(14., 11., 38., 36.),
-            Hit::Sort => rect(self.width - 153., 13., 70., 32.),
+            Hit::Search => rect(self.width - 153., 13., 30., 32.),
+            Hit::Sort => rect(self.width - 123., 13., 40., 32.),
             Hit::Refresh => rect(self.width - 81., 13., 32., 32.),
             Hit::Close => rect(self.width - 46., 13., 32., 32.),
             Hit::Choose => rect(self.width / 2. - 66., self.height / 2. + 29., 132., 34.),
@@ -162,7 +164,14 @@ impl Grid {
         if x < 0. || x >= self.width || y < 0. || y >= self.height {
             return None;
         }
-        for hit in [Hit::Folder, Hit::Fold, Hit::Sort, Hit::Refresh, Hit::Close] {
+        for hit in [
+            Hit::Folder,
+            Hit::Fold,
+            Hit::Search,
+            Hit::Sort,
+            Hit::Refresh,
+            Hit::Close,
+        ] {
             if contains(self.button(hit), x, y) {
                 return Some(hit);
             }

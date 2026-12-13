@@ -40,7 +40,7 @@ pub struct Entry {
     pub name: OsString,
     pub folder: bool,
     pub key: IconKey,
-    folded: String,
+    pub(super) folded: String,
     pub size: u64,
     pub modified: u64,
 }

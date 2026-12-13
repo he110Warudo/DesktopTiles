@@ -73,6 +73,7 @@ impl Mailbox {
     }
 }
 struct Client {
+    query: Option<Box<crate::search::Query>>,
     mailbox: Arc<Mailbox>,
     sort: Sort,
     revision: u64,
@@ -90,6 +91,7 @@ impl Commands {
 enum Command {
     Bind(u64, PathBuf, Client),
     Reorder(u64, u64, Sort),
+    Filter(u64, u64, String),
     Refresh(u64, u64),
     Remove(u64),
     Volumes,
@@ -114,6 +116,10 @@ impl Subscription {
     pub fn order(&self, sort: Sort) -> bool {
         self.commands
             .send(Command::Reorder(self.id, self.next(), sort))
+    }
+    pub fn filter(&self, text: String) -> bool {
+        self.commands
+            .send(Command::Filter(self.id, self.next(), text))
     }
     pub fn refresh(&self) -> bool {
         self.commands.send(Command::Refresh(self.id, self.next()))
@@ -184,6 +190,7 @@ impl Directories {
             changed: std::sync::Condvar::new(),
         });
         let client = Client {
+            query: None,
             mailbox: mailbox.clone(),
             sort,
             revision: 0,
@@ -284,7 +291,13 @@ impl Source {
             }
             let listing = match self.problem {
                 Some(err) => Err(err),
-                None => Ok(self.index.listing(client.sort)),
+                None => {
+                    let base = self.index.listing(client.sort);
+                    Ok(match &client.query {
+                        Some(query) => query.apply(&base),
+                        None => base,
+                    })
+                }
             };
             client.mailbox.send(
                 client.revision,
@@ -445,6 +458,16 @@ impl Service {
                     s.clients.remove(&id);
                     !s.clients.is_empty()
                 });
+            }
+            Command::Filter(id, revision, text) => {
+                for s in &mut self.sources {
+                    if let Some(c) = s.clients.get_mut(&id) {
+                        c.query = crate::search::Query::parse(&text).map(Box::new);
+                        c.revision = revision;
+                        s.publish(Some(id));
+                        break;
+                    }
+                }
             }
             Command::Reorder(id, revision, sort) => {
                 for s in &mut self.sources {
