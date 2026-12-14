@@ -1,0 +1,212 @@
+{
+  "SHA256": "8BBDB66B48DEC5B47F251426B4EBBA9123B492D5F379CBA0D9E5DDE6E5EEB527",
+  "Time": "2026-12-14T12:23:06.9695949+08:00",
+  "WindowsBuild": "10.0.26300.0",
+  "Files": 20000,
+  "WindowCycles": 500,
+  "Rebinds": 100,
+  "StartToListingsMs": 218,
+  "LargeLoaded": {
+    "Gdi": 52,
+    "User": 13,
+    "Handles": 390,
+    "Threads": 27,
+    "WorkingSet": 59547648,
+    "PrivateBytes": 37621760,
+    "CpuMs": 203.125
+  },
+  "Bottom": {
+    "Frames": 55,
+    "Status": 3,
+    "Items": 20000,
+    "First": 19988,
+    "End": 20000,
+    "Selection": 0,
+    "Requested": 328,
+    "Decoded": 216,
+    "Cache": 128,
+    "Scans": 1,
+    "Opened": 0,
+    "Sort": 0,
+    "Dpi": 120,
+    "MaxRow": 4997,
+    "VisibleFolders": 0,
+    "Requests": 55,
+    "Draws": 55,
+    "Live": 1,
+    "Batches": 0,
+    "Overflows": 0,
+    "Records": 0,
+    "Patches": 0,
+    "FirstSize": 0,
+    "FirstModified": 134416957869791341,
+    "WatcherWakeups": 2,
+    "List": 0,
+    "Locked": 0,
+    "Collapsed": 0,
+    "Cards": 2,
+    "TitleChars": 0
+  },
+  "Targets": [
+    {
+      "Gdi": 48,
+      "User": 13,
+      "Handles": 383,
+      "Threads": 39,
+      "WorkingSet": 58429440,
+      "PrivateBytes": 34402304,
+      "CpuMs": 656.25
+    },
+    {
+      "Gdi": 48,
+      "User": 13,
+      "Handles": 383,
+      "Threads": 39,
+      "WorkingSet": 55619584,
+      "PrivateBytes": 31326208,
+      "CpuMs": 671.875
+    },
+    {
+      "Gdi": 48,
+      "User": 13,
+      "Handles": 383,
+      "Threads": 39,
+      "WorkingSet": 55218176,
+      "PrivateBytes": 30830592,
+      "CpuMs": 671.875
+    },
+    {
+      "Gdi": 48,
+      "User": 13,
+      "Handles": 383,
+      "Threads": 39,
+      "WorkingSet": 55230464,
+      "PrivateBytes": 30834688,
+      "CpuMs": 687.5
+    },
+    {
+      "Gdi": 48,
+      "User": 13,
+      "Handles": 383,
+      "Threads": 39,
+      "WorkingSet": 55263232,
+      "PrivateBytes": 29962240,
+      "CpuMs": 687.5
+    },
+    {
+      "Gdi": 48,
+      "User": 13,
+      "Handles": 383,
+      "Threads": 39,
+      "WorkingSet": 55201792,
+      "PrivateBytes": 28958720,
+      "CpuMs": 703.125
+    }
+  ],
+  "Windows": [
+    {
+      "Gdi": 50,
+      "User": 13,
+      "Handles": 384,
+      "Threads": 39,
+      "WorkingSet": 56602624,
+      "PrivateBytes": 30834688,
+      "CpuMs": 734.375
+    },
+    {
+      "Gdi": 50,
+      "User": 13,
+      "Handles": 384,
+      "Threads": 39,
+      "WorkingSet": 56573952,
+      "PrivateBytes": 29929472,
+      "CpuMs": 1328.125
+    },
+    {
+      "Gdi": 50,
+      "User": 12,
+      "Handles": 378,
+      "Threads": 38,
+      "WorkingSet": 56541184,
+      "PrivateBytes": 30703616,
+      "CpuMs": 1703.125
+    },
+    {
+      "Gdi": 50,
+      "User": 12,
+      "Handles": 378,
+      "Threads": 38,
+      "WorkingSet": 56651776,
+      "PrivateBytes": 30855168,
+      "CpuMs": 2156.25
+    },
+    {
+      "Gdi": 50,
+      "User": 12,
+      "Handles": 378,
+      "Threads": 38,
+      "WorkingSet": 56606720,
+      "PrivateBytes": 30810112,
+      "CpuMs": 2859.375
+    },
+    {
+      "Gdi": 50,
+      "User": 12,
+      "Handles": 378,
+      "Threads": 38,
+      "WorkingSet": 56610816,
+      "PrivateBytes": 30842880,
+      "CpuMs": 3437.5
+    }
+  ],
+  "Settled": {
+    "Gdi": 50,
+    "User": 12,
+    "Handles": 378,
+    "Threads": 38,
+    "WorkingSet": 56610816,
+    "PrivateBytes": 30842880,
+    "CpuMs": 3437.5
+  },
+  "Last": {
+    "Frames": 213,
+    "Status": 3,
+    "Items": 1,
+    "First": 0,
+    "End": 1,
+    "Selection": 0,
+    "Requested": 1,
+    "Decoded": 1,
+    "Cache": 1,
+    "Scans": 106,
+    "Opened": 0,
+    "Sort": 0,
+    "Dpi": 120,
+    "MaxRow": 0,
+    "VisibleFolders": 0,
+    "Requests": 213,
+    "Draws": 213,
+    "Live": 1,
+    "Batches": 210,
+    "Overflows": 0,
+    "Records": 0,
+    "Patches": 0,
+    "FirstSize": 6,
+    "FirstModified": 134416957869751009,
+    "WatcherWakeups": 485,
+    "List": 0,
+    "Locked": 0,
+    "Collapsed": 0,
+    "Cards": 1,
+    "TitleChars": 0
+  },
+  "Seconds": 39.5679747,
+  "Checks": [
+    "Both directories loaded",
+    "Icon requests limited to initial viewport",
+    "Bounded icon cache at last row, no extra scan",
+    "OLE re-registration and watch recovery retain sample",
+    "One original card left",
+    "Normal process exit"
+  ]
+}

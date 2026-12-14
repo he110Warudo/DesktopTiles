@@ -1,0 +1,348 @@
+{
+  "SHA256": "B4060E285BB447E6CE5BBF065F5C48295C8623FDE6F7136959E925EACB58C8FD",
+  "OS": "10.0.26300.0",
+  "LogicalCpus": 32,
+  "Count": 5,
+  "Cycles": 10,
+  "RequestedSeconds": 10,
+  "Visible": {
+    "Gdi": 63,
+    "User": 16,
+    "Handles": 386,
+    "Threads": 27,
+    "WorkingSet": 58699776,
+    "PrivateBytes": 29831168,
+    "CpuMs": 125.0,
+    "At": "2026-12-14T00:55:41.8993463+08:00",
+    "PrivateWorkingSet": 17199104,
+    "PrivateCommit": 29831168,
+    "GpuEngines": 33,
+    "GpuPercentSum": 0.0,
+    "Writes": 2,
+    "WriteBytes": 6892,
+    "ConfigUtc": "2026-12-13T16:55:38.5601632Z",
+    "Cards": [
+      {
+        "Frames": 2,
+        "Scans": 1,
+        "Wakeups": 5,
+        "Cache": 6,
+        "Live": 1,
+        "Items": 7,
+        "Visible": true
+      },
+      {
+        "Frames": 1,
+        "Scans": 1,
+        "Wakeups": 5,
+        "Cache": 6,
+        "Live": 1,
+        "Items": 7,
+        "Visible": true
+      },
+      {
+        "Frames": 1,
+        "Scans": 1,
+        "Wakeups": 5,
+        "Cache": 6,
+        "Live": 1,
+        "Items": 7,
+        "Visible": true
+      },
+      {
+        "Frames": 1,
+        "Scans": 1,
+        "Wakeups": 5,
+        "Cache": 6,
+        "Live": 1,
+        "Items": 7,
+        "Visible": true
+      },
+      {
+        "Frames": 1,
+        "Scans": 1,
+        "Wakeups": 5,
+        "Cache": 6,
+        "Live": 1,
+        "Items": 7,
+        "Visible": true
+      }
+    ]
+  },
+  "Hidden": {
+    "Gdi": 63,
+    "User": 16,
+    "Handles": 386,
+    "Threads": 27,
+    "WorkingSet": 58699776,
+    "PrivateBytes": 29831168,
+    "CpuMs": 125.0,
+    "At": "2026-12-14T00:55:43.0348196+08:00",
+    "PrivateWorkingSet": 17199104,
+    "PrivateCommit": 29831168,
+    "GpuEngines": 33,
+    "GpuPercentSum": 0.0,
+    "Writes": 2,
+    "WriteBytes": 6892,
+    "ConfigUtc": "2026-12-13T16:55:38.5601632Z",
+    "Cards": [
+      {
+        "Frames": 2,
+        "Scans": 1,
+        "Wakeups": 5,
+        "Cache": 6,
+        "Live": 1,
+        "Items": 7,
+        "Visible": false
+      },
+      {
+        "Frames": 1,
+        "Scans": 1,
+        "Wakeups": 5,
+        "Cache": 6,
+        "Live": 1,
+        "Items": 7,
+        "Visible": false
+      },
+      {
+        "Frames": 1,
+        "Scans": 1,
+        "Wakeups": 5,
+        "Cache": 6,
+        "Live": 1,
+        "Items": 7,
+        "Visible": false
+      },
+      {
+        "Frames": 1,
+        "Scans": 1,
+        "Wakeups": 5,
+        "Cache": 6,
+        "Live": 1,
+        "Items": 7,
+        "Visible": false
+      },
+      {
+        "Frames": 1,
+        "Scans": 1,
+        "Wakeups": 5,
+        "Cache": 6,
+        "Live": 1,
+        "Items": 7,
+        "Visible": false
+      }
+    ]
+  },
+  "Restored": {
+    "Gdi": 63,
+    "User": 16,
+    "Handles": 386,
+    "Threads": 34,
+    "WorkingSet": 60579840,
+    "PrivateBytes": 28729344,
+    "CpuMs": 625.0,
+    "At": "2026-12-14T00:55:47.1038130+08:00",
+    "PrivateWorkingSet": 19075072,
+    "PrivateCommit": 28729344,
+    "GpuEngines": 33,
+    "GpuPercentSum": 0.0,
+    "Writes": 2,
+    "WriteBytes": 6892,
+    "ConfigUtc": "2026-12-13T16:55:38.5601632Z",
+    "Cards": [
+      {
+        "Frames": 12,
+        "Scans": 1,
+        "Wakeups": 5,
+        "Cache": 6,
+        "Live": 1,
+        "Items": 7,
+        "Visible": true
+      },
+      {
+        "Frames": 11,
+        "Scans": 1,
+        "Wakeups": 5,
+        "Cache": 6,
+        "Live": 1,
+        "Items": 7,
+        "Visible": true
+      },
+      {
+        "Frames": 11,
+        "Scans": 1,
+        "Wakeups": 5,
+        "Cache": 6,
+        "Live": 1,
+        "Items": 7,
+        "Visible": true
+      },
+      {
+        "Frames": 11,
+        "Scans": 1,
+        "Wakeups": 5,
+        "Cache": 6,
+        "Live": 1,
+        "Items": 7,
+        "Visible": true
+      },
+      {
+        "Frames": 11,
+        "Scans": 1,
+        "Wakeups": 5,
+        "Cache": 6,
+        "Live": 1,
+        "Items": 7,
+        "Visible": true
+      }
+    ]
+  },
+  "Samples": [
+    {
+      "Gdi": 63,
+      "User": 16,
+      "Handles": 386,
+      "Threads": 34,
+      "WorkingSet": 60579840,
+      "PrivateBytes": 28729344,
+      "CpuMs": 625.0,
+      "At": "2026-12-14T00:55:47.7962689+08:00",
+      "PrivateWorkingSet": 19075072,
+      "PrivateCommit": 28729344,
+      "GpuEngines": 33,
+      "GpuPercentSum": 0.0,
+      "Writes": 2,
+      "WriteBytes": 6892,
+      "ConfigUtc": "2026-12-13T16:55:38.5601632Z",
+      "Cards": [
+        {
+          "Frames": 12,
+          "Scans": 1,
+          "Wakeups": 5,
+          "Cache": 6,
+          "Live": 1,
+          "Items": 7,
+          "Visible": true
+        },
+        {
+          "Frames": 11,
+          "Scans": 1,
+          "Wakeups": 5,
+          "Cache": 6,
+          "Live": 1,
+          "Items": 7,
+          "Visible": true
+        },
+        {
+          "Frames": 11,
+          "Scans": 1,
+          "Wakeups": 5,
+          "Cache": 6,
+          "Live": 1,
+          "Items": 7,
+          "Visible": true
+        },
+        {
+          "Frames": 11,
+          "Scans": 1,
+          "Wakeups": 5,
+          "Cache": 6,
+          "Live": 1,
+          "Items": 7,
+          "Visible": true
+        },
+        {
+          "Frames": 11,
+          "Scans": 1,
+          "Wakeups": 5,
+          "Cache": 6,
+          "Live": 1,
+          "Items": 7,
+          "Visible": true
+        }
+      ]
+    },
+    {
+      "Gdi": 63,
+      "User": 16,
+      "Handles": 386,
+      "Threads": 34,
+      "WorkingSet": 60579840,
+      "PrivateBytes": 28729344,
+      "CpuMs": 625.0,
+      "At": "2026-12-14T00:55:58.5197033+08:00",
+      "PrivateWorkingSet": 19075072,
+      "PrivateCommit": 28729344,
+      "GpuEngines": 33,
+      "GpuPercentSum": 0.0,
+      "Writes": 2,
+      "WriteBytes": 6892,
+      "ConfigUtc": "2026-12-13T16:55:38.5601632Z",
+      "Cards": [
+        {
+          "Frames": 12,
+          "Scans": 1,
+          "Wakeups": 5,
+          "Cache": 6,
+          "Live": 1,
+          "Items": 7,
+          "Visible": true
+        },
+        {
+          "Frames": 11,
+          "Scans": 1,
+          "Wakeups": 5,
+          "Cache": 6,
+          "Live": 1,
+          "Items": 7,
+          "Visible": true
+        },
+        {
+          "Frames": 11,
+          "Scans": 1,
+          "Wakeups": 5,
+          "Cache": 6,
+          "Live": 1,
+          "Items": 7,
+          "Visible": true
+        },
+        {
+          "Frames": 11,
+          "Scans": 1,
+          "Wakeups": 5,
+          "Cache": 6,
+          "Live": 1,
+          "Items": 7,
+          "Visible": true
+        },
+        {
+          "Frames": 11,
+          "Scans": 1,
+          "Wakeups": 5,
+          "Cache": 6,
+          "Live": 1,
+          "Items": 7,
+          "Visible": true
+        }
+      ]
+    }
+  ],
+  "Elapsed": 10.722192,
+  "CpuMs": 0.0,
+  "MachineCpuPercent": 0.0,
+  "IntervalWriteBytes": 0,
+  "StaticCounters": true,
+  "Checks": [
+    "Owned controller",
+    "Window count",
+    "All hidden",
+    "Card repainted after restore",
+    "Card repainted after restore",
+    "Card repainted after restore",
+    "Card repainted after restore",
+    "Card repainted after restore",
+    "No idle config rewrite",
+    "All subscriptions live and cards visible",
+    "Clean exit"
+  ]
+}

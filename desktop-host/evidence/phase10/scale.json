@@ -1,0 +1,100 @@
+{
+  "Time": "2026-12-14T12:25:59.6431978+08:00",
+  "Windows": "10.0.26300.0",
+  "Bytes": 856064,
+  "SHA256": "8BBDB66B48DEC5B47F251426B4EBBA9123B492D5F379CBA0D9E5DDE6E5EEB527",
+  "Samples": {
+    "Cards1": {
+      "Before": {
+        "Gdi": 47,
+        "User": 12,
+        "Handles": 344,
+        "Threads": 22,
+        "WorkingSet": 39788544,
+        "PrivateBytes": 19197952,
+        "CpuMs": 125.0
+      },
+      "After": {
+        "Gdi": 47,
+        "User": 12,
+        "Handles": 344,
+        "Threads": 22,
+        "WorkingSet": 39788544,
+        "PrivateBytes": 19197952,
+        "CpuMs": 125.0
+      },
+      "Seconds": 10.0010762,
+      "CpuDeltaMs": 0.0,
+      "PrivateWorkingSet": 9564160,
+      "Commit": 19197952,
+      "GpuSample": 0.0
+    },
+    "Cards3": {
+      "Before": {
+        "Gdi": 55,
+        "User": 14,
+        "Handles": 358,
+        "Threads": 25,
+        "WorkingSet": 47874048,
+        "PrivateBytes": 26157056,
+        "CpuMs": 109.375
+      },
+      "After": {
+        "Gdi": 55,
+        "User": 14,
+        "Handles": 358,
+        "Threads": 25,
+        "WorkingSet": 47874048,
+        "PrivateBytes": 26157056,
+        "CpuMs": 109.375
+      },
+      "Seconds": 9.9998636,
+      "CpuDeltaMs": 0.0,
+      "PrivateWorkingSet": 12906496,
+      "Commit": 26157056,
+      "GpuSample": 0.0
+    },
+    "Cards5": {
+      "Before": {
+        "Gdi": 63,
+        "User": 16,
+        "Handles": 372,
+        "Threads": 25,
+        "WorkingSet": 55881728,
+        "PrivateBytes": 29167616,
+        "CpuMs": 140.625
+      },
+      "After": {
+        "Gdi": 63,
+        "User": 16,
+        "Handles": 372,
+        "Threads": 25,
+        "WorkingSet": 55881728,
+        "PrivateBytes": 29167616,
+        "CpuMs": 140.625
+      },
+      "Seconds": 10.0001159,
+      "CpuDeltaMs": 0.0,
+      "PrivateWorkingSet": 16166912,
+      "Commit": 29167616,
+      "GpuSample": 0.0
+    }
+  },
+  "Checks": [
+    "1 live windows",
+    "Visible, seven entries, two decoded icon types and active watch 1903090",
+    "Clean exit 1",
+    "3 live windows",
+    "Visible, seven entries, two decoded icon types and active watch 1968626",
+    "Visible, seven entries, two decoded icon types and active watch 1052778",
+    "Visible, seven entries, two decoded icon types and active watch 21629258",
+    "Clean exit 3",
+    "5 live windows",
+    "Visible, seven entries, two decoded icon types and active watch 2034162",
+    "Visible, seven entries, two decoded icon types and active watch 1118314",
+    "Visible, seven entries, two decoded icon types and active watch 21694794",
+    "Visible, seven entries, two decoded icon types and active watch 1837500",
+    "Visible, seven entries, two decoded icon types and active watch 1642034",
+    "Clean exit 5"
+  ]
+}

@@ -59,6 +59,9 @@ impl Frame {
     }
     pub fn reset(&self) {
         self.pending.set(None);
+        if let Ok(mut surface) = self.surface.try_borrow_mut() {
+            surface.release_canvas();
+        }
     }
     pub fn size(&self) -> Result<SIZE> {
         let mut r = RECT::default();

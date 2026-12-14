@@ -37,7 +37,12 @@ try{
         if($h -ne [IntPtr]::Zero){break}
     }
     if($h -eq [IntPtr]::Zero){throw 'Window not found'}
-    Start-Sleep -Milliseconds 800
+    # Sample only the target PID. Never record other applications or captions.
+    $ownForeground=$false
+    for($j=0;$j -lt 16;$j++){
+        Start-Sleep -Milliseconds 50
+        if([Probe]::Pid([Probe]::GetForegroundWindow()) -eq $proc.Id){$ownForeground=$true}
+    }
     $shell=[Probe]::ViewHost()
     $ex=[Probe]::GetWindowLongW($h,-20)
     $dpi=[RenderProbe]::GetDpiForWindow($h)
@@ -46,6 +51,7 @@ try{
     $x=$r[2]-[int](29*$dpi/96)
     $y=$r[1]+[int](27*$dpi/96)
     $checks=[ordered]@{
+        NoOwnedForegroundObserved=(!$ownForeground)
         ForegroundUnchanged=($front -eq [Probe]::GetForegroundWindow() -and $front -ne $h)
         BelowForeground=([Probe]::IsDesktop($front) -or [Probe]::Above($front,$h))
         AboveDesktop=([Probe]::Above($h,$shell))

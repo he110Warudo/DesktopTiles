@@ -1,0 +1,31 @@
+{
+  "Windows": "10.0.26300.0",
+  "Checks": [
+    "Dedicated hidden controller",
+    "Shell accepted notification icon and returns icon rectangle",
+    "Native tray context menu opened and cancelled",
+    "New card via tray",
+    "All cards locked and unlocked",
+    "Card hidden",
+    "Card hidden",
+    "Removed only test icon",
+    "TaskbarCreated restores the icon",
+    "Hidden state survives recovery",
+    "Hidden state survives recovery",
+    "Duplicate launch exits",
+    "Existing card restored by duplicate launch",
+    "Existing card restored by duplicate launch",
+    "Show all",
+    "Show all",
+    "Settings parent is the controller",
+    "Settings completed, button 1",
+    "Settings parent is the controller",
+    "Settings completed, button 2",
+    "Settings parent is the controller",
+    "Settings completed, button 1",
+    "Tray survives card removal",
+    "Normal tray exit",
+    "Settings and layout persisted"
+  ],
+  "SHA256": "8BBDB66B48DEC5B47F251426B4EBBA9123B492D5F379CBA0D9E5DDE6E5EEB527"
+}

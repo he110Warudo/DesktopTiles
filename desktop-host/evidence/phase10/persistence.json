@@ -1,0 +1,19 @@
+{
+  "SHA256": "8BBDB66B48DEC5B47F251426B4EBBA9123B492D5F379CBA0D9E5DDE6E5EEB527",
+  "Windows": "10.0.26300.0",
+  "Checks": [
+    "Two restored windows",
+    "Offscreen clamped",
+    "Migration and appearance",
+    "Debounce",
+    "Exit with entire layout",
+    "Immediate exit flush",
+    "Two restored windows",
+    "Position, size, lock, view and sort after restart",
+    "Exit with entire layout",
+    "Two restored windows",
+    "Exit with entire layout",
+    "Quarantine and recover",
+    "Future config untouched"
+  ]
+}

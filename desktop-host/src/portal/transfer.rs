@@ -636,3 +636,80 @@ mod tests {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod lifecycle {
+    use super::*;
+    use crate::shell::Decoder;
+    use desktop_host::Window;
+
+    unsafe extern "system" fn test_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
+        // SAFETY: forward the original User32 callback unchanged. No Rust user code.
+        unsafe { DefWindowProcW(h, m, w, l) }
+    }
+
+    fn apartment() -> Result<APTTYPE> {
+        let mut kind = APTTYPE::default();
+        let mut qualifier = APTTYPEQUALIFIER::default();
+        // SAFETY: both output values are stack locals. Query only this thread.
+        unsafe {
+            CoGetApartmentType(&mut kind, &mut qualifier)?;
+        }
+        Ok(kind)
+    }
+
+    #[test]
+    fn icon_decoder_balances_mta_on_worker_exit() {
+        std::thread::spawn(|| {
+            assert_eq!(apartment().unwrap_err().code(), CO_E_NOTINITIALIZED);
+            let decoder = Decoder::new().unwrap();
+            assert_eq!(apartment().unwrap(), APTTYPE_MTA);
+            drop(decoder);
+            assert_eq!(apartment().unwrap_err().code(), CO_E_NOTINITIALIZED);
+        })
+        .join()
+        .unwrap();
+    }
+
+    fn check_registration() -> Result<()> {
+        assert_eq!(apartment().unwrap_err().code(), CO_E_NOTINITIALIZED);
+        let ole = Ole::start()?;
+        assert!(matches!(apartment()?, APTTYPE_MAINSTA | APTTYPE_STA));
+        let nested = Ole::start()?;
+        drop(nested);
+        // SAFETY: static class, forwarding callback, no borrowed window data.
+        // Keep this test window hidden and release all targets on this STA.
+        let win = unsafe {
+            Window::create(
+                w!("DesktopTiles.OleLifetimeTest"),
+                w!("Test"),
+                Some(test_proc),
+                RECT::default(),
+                WINDOW_EX_STYLE::default(),
+                WNDCLASS_STYLES::default(),
+            )?
+        };
+        let path = std::env::current_dir().unwrap();
+        for _ in 0..64 {
+            let guard = Target::register(win.handle(), &path)?;
+            let duplicate = Target::register(win.handle(), &path);
+            assert!(matches!(duplicate, Err(e) if e.code() == DRAGDROP_E_ALREADYREGISTERED));
+            drop(guard);
+            // SAFETY: a second revoke on our live hidden window must report
+            // that the previous guard has already unregistered the target.
+            let result = unsafe { RevokeDragDrop(win.handle()) };
+            assert_eq!(result.unwrap_err().code(), DRAGDROP_E_NOTREGISTERED);
+        }
+        drop(win);
+        drop(ole);
+        assert_eq!(apartment().unwrap_err().code(), CO_E_NOTINITIALIZED);
+        Ok(())
+    }
+
+    #[test]
+    fn revoke_before_window_destruction_and_uninitialize_sta() {
+        std::thread::spawn(|| check_registration().unwrap())
+            .join()
+            .unwrap();
+    }
+}

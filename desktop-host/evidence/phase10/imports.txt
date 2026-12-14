@@ -1,0 +1,39 @@
+Microsoft (R) COFF/PE Dumper Version 14.51.36256.0
+Copyright (C) Microsoft Corporation.  All rights reserved.
+
+
+Dump of file target\release\DesktopTiles.exe
+
+File Type: EXECUTABLE IMAGE
+
+  Image has the following dependencies:
+
+    oleaut32.dll
+    shell32.dll
+    user32.dll
+    gdi32.dll
+    kernel32.dll
+    ole32.dll
+    combase.dll
+    api-ms-win-core-synch-l1-2-0.dll
+    wtsapi32.dll
+    d2d1.dll
+    dwrite.dll
+    advapi32.dll
+    api-ms-win-shcore-scaling-l1-1-1.dll
+    ntdll.dll
+    api-ms-win-core-winrt-error-l1-1-0.dll
+    bcryptprimitives.dll
+    KERNEL32.dll
+
+  Summary
+
+        2000 .data
+        1000 .fptable
+        8000 .pdata
+       2E000 .rdata
+        1000 .reloc
+       9A000 .text
+            8664 machine (x64)
+            6.00 subsystem version
+               2 subsystem (Windows GUI)

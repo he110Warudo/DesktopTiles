@@ -346,6 +346,12 @@ pub struct Surface {
     simulated_losses: u8,
 }
 impl Surface {
+    /// A hidden or minimized HWND has no use for the backing DIB or its
+    /// target-bound bitmaps. The next paint always starts with a full redraw.
+    pub(crate) fn release_canvas(&mut self) {
+        self.canvas = None;
+    }
+
     /// Diagnostic only. The next complete draw reports the target-loss HRESULT.
     pub fn simulate_loss(&mut self) {
         self.simulated_losses = 1;
@@ -480,6 +486,26 @@ mod tests {
         assert_eq!((s.creations, s.draws, s.recoveries), (2, 2, 0));
         assert!(s.pixels().is_err());
         assert_ne!(s.render(&g, size, 120, partial, |_| {})?, partial);
+        Ok(())
+    }
+    #[test]
+    fn restore_recreates_entire_surface_after_hide() -> Result<()> {
+        let g = Graphics::new()?;
+        let mut s = Surface::default();
+        let size = SIZE { cx: 80, cy: 60 };
+        let area = RECT {
+            left: 5,
+            top: 4,
+            right: 20,
+            bottom: 10,
+        };
+        let full = s.render(&g, size, 96, area, |_| {})?;
+        assert_ne!(full, area);
+        s.release_canvas();
+        s.release_canvas();
+        assert!(s.pixels().is_err());
+        assert_eq!(s.render(&g, size, 96, area, |_| {})?, full);
+        assert_eq!((s.creations, s.recoveries), (2, 0));
         Ok(())
     }
     #[test]

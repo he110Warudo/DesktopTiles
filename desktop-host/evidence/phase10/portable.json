@@ -1,0 +1,60 @@
+{
+  "SHA256": "8BBDB66B48DEC5B47F251426B4EBBA9123B492D5F379CBA0D9E5DDE6E5EEB527",
+  "OS": "10.0.26300.0",
+  "Samples": [
+    {
+      "Udp": 0,
+      "Mode": "portable",
+      "Tcp": 0,
+      "Launch": 1
+    },
+    {
+      "Udp": 0,
+      "Mode": "portable",
+      "Tcp": 0,
+      "Launch": 2
+    },
+    {
+      "Udp": 0,
+      "Mode": "default",
+      "Tcp": 0,
+      "Launch": 1
+    },
+    {
+      "Udp": 0,
+      "Mode": "default",
+      "Tcp": 0,
+      "Launch": 2
+    }
+  ],
+  "Checks": [
+    "portable starts with only EXE",
+    "portable controller and isolated config",
+    "portable visible native window",
+    "portable default settings",
+    "Portable launch leaves isolated LocalAppData untouched by configuration",
+    "portable no TCP or UDP endpoints at sample",
+    "portable normal controller exit",
+    "portable controller and isolated config",
+    "portable visible native window",
+    "portable default settings",
+    "portable same card after relaunch",
+    "Portable launch leaves isolated LocalAppData untouched by configuration",
+    "portable no TCP or UDP endpoints at sample",
+    "portable normal controller exit",
+    "default starts with only EXE",
+    "default controller and isolated config",
+    "default visible native window",
+    "default default settings",
+    "Default launch keeps configuration out of EXE folder",
+    "default no TCP or UDP endpoints at sample",
+    "default normal controller exit",
+    "default controller and isolated config",
+    "default visible native window",
+    "default default settings",
+    "default same card after relaunch",
+    "Default launch keeps configuration out of EXE folder",
+    "default no TCP or UDP endpoints at sample",
+    "default normal controller exit"
+  ]
+}
