@@ -20,7 +20,6 @@ pub struct Graphics {
     pub label: IDWriteTextFormat,
     pub value: IDWriteTextFormat,
     pub symbol: IDWriteTextFormat,
-    #[cfg(feature = "portal")]
     pub filename: IDWriteTextFormat,
 }
 impl Graphics {
@@ -53,7 +52,6 @@ impl Graphics {
                 if symbol {
                     f.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER)?;
                 }
-                #[cfg(feature = "portal")]
                 if !symbol {
                     let dots = dw.CreateEllipsisTrimmingSign(&f)?;
                     f.SetTrimming(
@@ -67,14 +65,12 @@ impl Graphics {
                 }
                 Ok(f)
             };
-            #[cfg(feature = "portal")]
             let filename = {
                 let f = format(13., false, false)?;
                 f.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER)?;
                 f
             };
             Ok(Self {
-                #[cfg(feature = "portal")]
                 filename,
                 factory,
                 title: format(16., true, false)?,
@@ -171,7 +167,6 @@ fn rounded(rect: D2D_RECT_F, r: f32) -> D2D1_ROUNDED_RECT {
 
 /// One per HWND. Field order releases the Direct2D objects before their backing DC.
 pub struct Canvas {
-    #[cfg(feature = "portal")]
     images: std::cell::RefCell<crate::cache::Cache<u64, ID2D1Bitmap>>,
     brush: ID2D1SolidColorBrush,
     target: ID2D1DCRenderTarget,
@@ -208,7 +203,6 @@ impl Canvas {
             target.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
             let brush = target.CreateSolidColorBrush(&color(0, 1.), None)?;
             Ok(Self {
-                #[cfg(feature = "portal")]
                 images: std::cell::RefCell::new(crate::cache::Cache::new(128)),
                 brush,
                 target,
@@ -250,7 +244,6 @@ impl Canvas {
         }
     }
     /// A serial identifies the immutable source pixels until their LRU eviction.
-    #[cfg(feature = "portal")]
     pub fn icon(&self, serial: u64, (w, h): (u32, u32), data: &[u8], r: D2D_RECT_F) -> Result<()> {
         if w == 0 || h == 0 || w > 128 || h > 128 || data.len() != (4 * w * h) as usize {
             return Err(E_INVALIDARG.into());

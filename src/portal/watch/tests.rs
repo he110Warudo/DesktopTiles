@@ -1,48 +1,10 @@
 //! Windows integration tests use isolated folders and the actual kernel API.
 use super::*;
-use std::{
-    collections::BTreeSet,
-    fs,
-    time::{Duration, SystemTime, UNIX_EPOCH},
-};
+use crate::fixture::Fixture;
+use std::{collections::BTreeSet, fs, time::Duration};
 
-struct Fixture(PathBuf);
-impl Fixture {
-    fn new() -> Self {
-        let nanos = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
-        let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("target")
-            .join(format!("watch-test-{}-{nanos}", std::process::id()));
-        fs::create_dir(&dir).unwrap();
-        Self(dir)
-    }
-    fn child(&self, name: &str) -> PathBuf {
-        let p = self.0.join(name);
-        fs::create_dir(&p).unwrap();
-        p
-    }
-}
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        // Only the unique directory created by this test, under this package's
-        // target directory. Never traverse a replacement symlink or junction.
-        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("target");
-        if let (Ok(base), Ok(resolved)) = (root.canonicalize(), self.0.canonicalize())
-            && resolved.parent() == Some(base.as_path())
-            && resolved.file_name() == self.0.file_name()
-            && resolved
-                .file_name()
-                .is_some_and(|n| n.to_string_lossy().starts_with("watch-test-"))
-        {
-            let _ = fs::remove_dir_all(resolved);
-        }
-    }
-}
 fn attach(d: &Directories, path: &Path) -> Subscription {
-    d.subscribe(path.to_owned(), Sort::Name, HWND::default())
+    d.subscribe(path.to_owned(), Sort::Name, false, HWND::default())
         .unwrap()
 }
 fn receive(s: &Subscription, wait: Duration) -> Option<Update> {
@@ -118,7 +80,7 @@ fn modify_rename_move_recover_and_delete() {
     assert_eq!(stats.scans, 1);
     fs::create_dir(p.join("子目录")).unwrap();
     assert!(list(&sub).0.at(0).unwrap().folder);
-    let moved = f.0.join("moved");
+    let moved = f.path().join("moved");
     fs::rename(&p, &moved).unwrap();
     assert!(matches!(next(&sub).listing, Err(Problem::Missing)));
     fs::rename(&moved, &p).unwrap();
@@ -207,7 +169,7 @@ fn rapid_cancellation_drains_pending_reads() {
 #[test]
 fn missing_ancestor_recovers_in_stages_and_idle_wait_does_not_wake() {
     let f = Fixture::new();
-    let parent = f.0.join("not-yet");
+    let parent = f.path().join("not-yet");
     let dir = parent.join("child");
     let service = Directories::start().unwrap();
     let sub = attach(&service, &dir);
@@ -219,6 +181,54 @@ fn missing_ancestor_recovers_in_stages_and_idle_wait_does_not_wake() {
     let before = service.wakeups();
     assert!(receive(&sub, Duration::from_millis(450)).is_none());
     assert_eq!(service.wakeups(), before);
+}
+
+#[test]
+fn rejected_directory_has_no_retry_timer() {
+    let service = Directories::start().unwrap();
+    let sub = attach(&service, Path::new(r"\\server\share"));
+    assert!(matches!(next(&sub).listing, Err(Problem::Unsupported)));
+    let before = service.wakeups();
+    assert!(receive(&sub, Duration::from_millis(1250)).is_none());
+    assert_eq!(service.wakeups(), before);
+}
+
+#[test]
+fn failed_watch_arm_does_not_repeat_successful_enumeration() {
+    let f = Fixture::new();
+    let path = f.child("unsupported-buffer");
+    // An invalid notification buffer reliably rejects registration on a readable folder.
+    let mut service = Service {
+        sources: Vec::new(),
+        capacity: 1,
+        stop: Arc::new(AtomicBool::new(false)),
+        wakeups: Arc::new(AtomicU64::new(0)),
+    };
+    let client = Client {
+        query: None,
+        mailbox: Arc::new(Mailbox {
+            hwnd: 0,
+            active: AtomicBool::new(true),
+            revision: AtomicU64::new(0),
+            latest: Mutex::new(None),
+            changed: std::sync::Condvar::new(),
+        }),
+        sort: Sort::Name,
+        show_hidden: false,
+        revision: 0,
+    };
+    service.bind(1, path, client);
+    let source = &mut service.sources[0];
+    assert!(!source.stats.live && source.problem.is_none());
+    // Drive the deadlines directly. A Windows timer wakeup need not correspond
+    // one-to-one to a retry, and waiting out the full backoff would take minutes.
+    for attempt in 1..=8 {
+        assert!(source.retry.is_some());
+        assert_eq!(source.retries, attempt);
+        source.retry_watch();
+        assert_eq!(source.stats.scans, 1);
+    }
+    assert!(source.retry.is_none());
 }
 
 #[test]

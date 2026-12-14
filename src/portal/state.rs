@@ -5,7 +5,7 @@ use crate::{
     shell::Pixels,
     watch::{Stats, Subscription, Update},
 };
-use desktop_host::cache::Cache;
+use desktop_tiles::cache::Cache;
 use std::{collections::HashSet, path::PathBuf, sync::Arc};
 use windows::Win32::Foundation::SIZE;
 
@@ -146,7 +146,10 @@ impl State {
         self.problem = None;
         self.wheel = 0;
         self.layout(self.size(), self.grid.dpi, 0, workers);
-        self.subscription = workers.files.subscribe(path, self.sort, workers.hwnd);
+        self.subscription =
+            workers
+                .files
+                .subscribe(path, self.sort, self.saved.show_hidden, workers.hwnd);
         self.pending = self.subscription.as_ref().is_some_and(|sub| {
             self.saved.filter.is_empty() || sub.filter(self.saved.filter.clone())
         });
@@ -164,7 +167,7 @@ impl State {
             .as_ref()
             .is_some_and(|sub| sub.order(next));
         if self.pending {
-            self.sort = next
+            self.sort = next;
         } else {
             self.notice = Some("排序暂不可用")
         }

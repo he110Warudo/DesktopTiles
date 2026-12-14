@@ -10,9 +10,41 @@ use std::{
     time::Duration,
 };
 
+struct Layout {
+    pending: Mutex<Option<Config>>,
+    write: Mutex<()>,
+    path: PathBuf,
+}
+impl Layout {
+    fn flush(&self) -> io::Result<()> {
+        // Serialize the snapshot selection together with its write. If the worker
+        // has already taken a snapshot, shutdown must wait for that write too.
+        let _gate = self
+            .write
+            .lock()
+            .map_err(|_| io::Error::other("写入锁失效"))?;
+        let latest = self
+            .pending
+            .lock()
+            .map_err(|_| io::Error::other("配置锁失效"))?
+            .take();
+        if let Some(cfg) = latest
+            && let Err(error) = config::save(&self.path, &cfg)
+        {
+            // Leave a failed snapshot available for a later explicit flush.
+            // A newer submission during the write always wins.
+            self.pending
+                .lock()
+                .map_err(|_| io::Error::other("配置锁失效"))?
+                .get_or_insert(cfg);
+            return Err(error);
+        }
+        Ok(())
+    }
+}
 pub struct Storage {
     tx: SyncSender<()>,
-    pending: Arc<Mutex<Option<Config>>>,
+    layout: Arc<Layout>,
     worker: thread::JoinHandle<io::Result<()>>,
 }
 pub fn location(portable: bool) -> io::Result<PathBuf> {
@@ -43,39 +75,27 @@ impl Storage {
         let (cfg, recovered) = config::load(&path)?;
         // A slow disk must not retain a whole layout per user action.
         let (tx, rx) = mpsc::sync_channel(1);
-        let pending = Arc::new(Mutex::new(None));
-        let slot = pending.clone();
+        let layout = Arc::new(Layout {
+            pending: Mutex::new(None),
+            write: Mutex::new(()),
+            path,
+        });
+        let slot = layout.clone();
         let worker = thread::Builder::new()
             .name("layout-save".into())
             .spawn(move || {
                 let _lock = lock;
-                let mut result = Ok(());
                 while rx.recv().is_ok() {
                     while rx.recv_timeout(Duration::from_millis(450)).is_ok() {}
-                    // Drop the lock before serialization, flushing or renaming.
-                    let latest = slot
-                        .lock()
-                        .map_err(|_| io::Error::other("配置锁失效"))?
-                        .take();
-                    if let Some(cfg) = latest {
-                        result = config::save(&path, &cfg);
-                    }
+                    let _ = slot.flush();
                 }
-                result
+                slot.flush()
             })?;
-        Ok((
-            Self {
-                tx,
-                pending,
-                worker,
-            },
-            cfg,
-            recovered,
-        ))
+        Ok((Self { tx, layout, worker }, cfg, recovered))
     }
     pub fn submit(&self, cfg: Config) -> windows::core::Result<()> {
         use windows::Win32::Foundation::E_FAIL;
-        *self.pending.lock().map_err(|_| E_FAIL)? = Some(cfg);
+        *self.layout.pending.lock().map_err(|_| E_FAIL)? = Some(cfg);
         match self.tx.try_send(()) {
             Ok(()) | Err(TrySendError::Full(())) => Ok(()),
             Err(TrySendError::Disconnected(())) => Err(E_FAIL.into()),
@@ -87,11 +107,38 @@ impl Storage {
             .join()
             .map_err(|_| io::Error::other("配置写入线程退出"))?
     }
+    /// Write the newest submitted layout synchronously. Only a session-ending
+    /// message may skip the debounce; normal edits always go through submit.
+    pub fn flush(&self) -> windows::core::Result<()> {
+        use windows::Win32::Foundation::E_FAIL;
+        self.layout
+            .flush()
+            .map_err(|e| windows::core::Error::new(E_FAIL, e.to_string()))
+    }
+}
+#[test]
+fn failed_flush_keeps_latest_for_retry() {
+    let fixture = crate::fixture::Fixture::new();
+    let dir = fixture.path();
+    let path = dir.join("config.json");
+    let (storage, mut cfg, _) = Storage::start(path.clone()).unwrap();
+    fs::create_dir(&path).unwrap();
+    cfg.widgets.push(Default::default());
+    storage.submit(cfg.clone()).unwrap();
+    assert!(storage.flush().is_err());
+    fs::remove_dir(&path).unwrap();
+    storage.flush().unwrap();
+    assert_eq!(config::load(&path).unwrap().0.widgets.len(), 1);
+    cfg.widgets.push(Default::default());
+    storage.submit(cfg).unwrap();
+    storage.flush().unwrap();
+    storage.finish().unwrap();
+    assert_eq!(config::load(&path).unwrap().0.widgets.len(), 2);
 }
 #[test]
 fn burst_flush_and_lock() {
-    let dir = std::env::temp_dir().join(format!("tiles-save-{}", std::process::id()));
-    fs::create_dir(&dir).unwrap();
+    let fixture = crate::fixture::Fixture::new();
+    let dir = fixture.path();
     let path = dir.join("config.json");
     let (s, mut cfg, _) = Storage::start(path.clone()).unwrap();
     assert!(Storage::start(path.clone()).is_err());
@@ -102,5 +149,4 @@ fn burst_flush_and_lock() {
     s.finish().unwrap();
     assert_eq!(config::load(&path).unwrap().0.widgets.len(), 20);
     assert!(!path.with_extension("json.bak").exists());
-    fs::remove_dir_all(dir).unwrap()
 }

@@ -54,21 +54,19 @@ pub struct Index {
     // Retain nonvisible names too, so a change in hidden attributes can be
     // reflected without scanning the directory to recompute the skipped count.
     entries: BTreeMap<OsString, Option<Arc<Entry>>>,
-    items: Option<Arc<Vec<Arc<Entry>>>>,
-    sorted: HashMap<Sort, Arc<Listing>>,
+    items: [Option<Arc<Vec<Arc<Entry>>>>; 2],
+    sorted: HashMap<(Sort, bool), Arc<Listing>>,
 }
-fn entry(path: &Path, name: &OsString, attrs: u32, size: u64, modified: u64) -> Option<Arc<Entry>> {
-    if attrs & (FILE_ATTRIBUTE_HIDDEN.0 | FILE_ATTRIBUTE_SYSTEM.0) != 0 {
-        return None;
-    }
-    Some(Arc::new(Entry::new(
+fn entry(path: &Path, name: &OsString, attrs: u32, size: u64, modified: u64) -> Arc<Entry> {
+    Arc::new(Entry::new(
         path,
         name.clone(),
         attrs & FILE_ATTRIBUTE_DIRECTORY.0 != 0,
         attrs & shell::RESTRICTED != 0,
+        attrs & (FILE_ATTRIBUTE_HIDDEN.0 | FILE_ATTRIBUTE_SYSTEM.0) != 0,
         size,
         modified,
-    )))
+    ))
 }
 impl Index {
     pub fn read(path: &Path, cancelled: impl Fn() -> bool) -> Result<Self, Problem> {
@@ -81,7 +79,7 @@ impl Index {
             let item = item?;
             let name = item.file_name();
             // DirEntry carries Windows enumeration metadata. Never follow a link.
-            let value = item.metadata().ok().and_then(|meta| {
+            let value = item.metadata().ok().map(|meta| {
                 entry(
                     path,
                     &name,
@@ -131,7 +129,13 @@ impl Index {
                     let time = record.ftLastWriteTime;
                     let modified =
                         (u64::from(time.dwHighDateTime) << 32) | u64::from(time.dwLowDateTime);
-                    let v = entry(folder, &name, record.dwFileAttributes, size, modified);
+                    let v = Some(entry(
+                        folder,
+                        &name,
+                        record.dwFileAttributes,
+                        size,
+                        modified,
+                    ));
                     if self.entries.get(&name) != Some(&v) {
                         self.entries.insert(name, v);
                         changed = true;
@@ -140,18 +144,25 @@ impl Index {
             }
         }
         if changed {
-            self.items = None;
+            self.items = Default::default();
             self.sorted.clear();
         }
         Ok(changed)
     }
-    pub fn listing(&mut self, sort: Sort) -> Arc<Listing> {
-        let items = self
-            .items
-            .get_or_insert_with(|| Arc::new(self.entries.values().flatten().cloned().collect()));
+    pub fn listing(&mut self, sort: Sort, show_hidden: bool) -> Arc<Listing> {
+        let items = self.items[usize::from(show_hidden)].get_or_insert_with(|| {
+            Arc::new(
+                self.entries
+                    .values()
+                    .flatten()
+                    .filter(|e| show_hidden || !e.hidden)
+                    .cloned()
+                    .collect::<Vec<_>>(),
+            )
+        });
         let skipped = self.entries.len() - items.len();
         self.sorted
-            .entry(sort)
+            .entry((sort, show_hidden))
             .or_insert_with(|| Arc::new(Listing::sorted(items.clone(), skipped, sort)))
             .clone()
     }
@@ -159,6 +170,7 @@ impl Index {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use windows::core::PCWSTR;
     #[test]
     fn burst_keeps_last_action_and_bounded_deadline() {
         let mut b = Batch::default();
@@ -219,7 +231,9 @@ mod tests {
     #[test]
     fn real_directory_and_cancellation() {
         let path = Path::new(env!("CARGO_MANIFEST_DIR"));
-        let files = Index::read(path, || false).unwrap().listing(Sort::Name);
+        let files = Index::read(path, || false)
+            .unwrap()
+            .listing(Sort::Name, false);
         assert!(files.items.iter().any(|e| e.name == "Cargo.toml"));
         assert!(matches!(
             Index::read(path, || true),
@@ -228,6 +242,35 @@ mod tests {
         assert!(matches!(
             Index::read(&path.join("Cargo.toml"), || false),
             Err(Problem::Missing)
+        ));
+    }
+    #[test]
+    fn hidden_entries_are_kept_but_filtered_per_setting() {
+        let fixture = crate::fixture::Fixture::new();
+        let root = fixture.path();
+        let hidden = root.join("hidden.txt");
+        std::fs::write(root.join("visible.txt"), b"v").unwrap();
+        std::fs::write(&hidden, b"h").unwrap();
+        let wide = shell::wide(&hidden);
+        // SAFETY: `wide` is a NUL-terminated UTF-16 buffer that outlives the call.
+        unsafe { SetFileAttributesW(PCWSTR(wide.as_ptr()), FILE_ATTRIBUTE_HIDDEN).unwrap() };
+        let mut index = Index::read(root, || false).unwrap();
+        let visible = index.listing(Sort::Name, false);
+        assert_eq!(visible.items.len(), 1);
+        assert_eq!(visible.items[0].name, "visible.txt");
+        assert_eq!(visible.skipped, 1);
+        let all = index.listing(Sort::Name, true);
+        assert_eq!(all.items.len(), 2);
+        assert_eq!(all.skipped, 0);
+        // Switching the setting back must not reuse the filtered snapshot.
+        assert_eq!(index.listing(Sort::Name, false).items.len(), 1);
+        assert!(Arc::ptr_eq(
+            &visible.items,
+            &index.listing(Sort::Size, false).items
+        ));
+        assert!(Arc::ptr_eq(
+            &all.items,
+            &index.listing(Sort::Modified, true).items
         ));
     }
 }

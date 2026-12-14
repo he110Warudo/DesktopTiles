@@ -4,7 +4,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 
 public static class Probe {
-    public const string ClassName="DesktopTiles.Phase0";
+    public const string ClassName="DesktopTiles.FolderPortal";
     [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr FindWindowExW(IntPtr parent,IntPtr after,string cls,string title);
     [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h,out uint pid);
     [DllImport("user32.dll")] public static extern IntPtr GetShellWindow();

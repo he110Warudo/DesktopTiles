@@ -3,6 +3,8 @@
 mod card;
 mod config;
 mod display;
+#[cfg(test)]
+mod fixture;
 mod index;
 mod jobs;
 mod layout;
@@ -19,7 +21,7 @@ mod transfer;
 mod tray;
 mod watch;
 mod watch_io;
-use desktop_host::{
+use desktop_tiles::{
     DesktopHost, Strategy, Window,
     frame::{Frame, point, system_dark},
     message_loop,
@@ -614,6 +616,20 @@ fn handle(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> Result<Option<LRESULT>> {
     if let Some(tray) = owner.tray.get()
         && h == tray.hwnd()
     {
+        // Handle the session broadcast once for the whole group. The query
+        // can be cancelled, so defer blocking disk I/O until confirmed exit.
+        if m == WM_QUERYENDSESSION {
+            return Ok(Some(LRESULT(1)));
+        }
+        if m == WM_ENDSESSION {
+            if w.0 != 0 {
+                let _ = owner.save();
+                if let Some(writer) = owner.storage.borrow().as_ref() {
+                    let _ = writer.flush();
+                }
+            }
+            return Ok(Some(LRESULT(0)));
+        }
         return Ok(tray.handle(&owner, m, w, l));
     }
     let Some(a) = owner.get(h) else {
@@ -648,8 +664,6 @@ fn handle(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> Result<Option<LRESULT>> {
             a.state.borrow_mut().saved = config;
             owner.save()?;
         }
-    } else if m == WM_QUERYENDSESSION {
-        owner.save()?;
     }
     // Even hidden cards must consume and disarm their pending recovery timers.
     if ((!owner.hidden.get() && !owner.tray.get().is_some_and(|t| t.recovery.paused()))
@@ -704,6 +718,21 @@ fn handle(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> Result<Option<LRESULT>> {
                 x: px(MAX.0, dpi).min(4096),
                 y: px(MAX.1, dpi).min(4096),
             };
+        }
+        // A locked card receives client messages even on its caption. Reuse the
+        // unlocked hit test to keep file actions and title controls separate.
+        WM_NCRBUTTONUP if w.0 == HTCAPTION as usize => {
+            if let Some(tray) = owner.tray.get() {
+                tray.card_menu(&owner, p);
+            }
+        }
+        WM_RBUTTONUP if a.grid().nonclient(p, false) == HTCAPTION => {
+            let mut screen = p;
+            // SAFETY: a live UI-thread window and a writable stack point.
+            unsafe { ClientToScreen(h, &mut screen).ok()? };
+            if let Some(tray) = owner.tray.get() {
+                tray.card_menu(&owner, screen);
+            }
         }
         WM_RBUTTONUP => a.shell_action(p, false)?,
         WM_MOUSEMOVE => {
@@ -873,12 +902,17 @@ unsafe extern "system" fn procedure(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LR
             unsafe { DefWindowProcW(h, m, w, l) }
         }
         failure => {
-            if let Ok(Err(e)) = failure {
+            if let Ok(Err(e)) = &failure {
+                // A recoverable handler error must not end a resident desktop
+                // app: a denied config write or a lost target is reported and
+                // the next message continues. Only an unwind leaves unknown
+                // state behind and exits.
                 use std::io::Write;
                 let _ = writeln!(std::io::stderr(), "message {m:x}: {e:?}");
+            } else if failure.is_err() {
+                // SAFETY: never unwind across the ABI; exit to release resources.
+                unsafe { PostQuitMessage(1) }
             }
-            // SAFETY: never unwind across the ABI. Exit to release the UI's resources.
-            unsafe { PostQuitMessage(1) }
             LRESULT(0)
         }
     }
@@ -902,8 +936,14 @@ fn stale_frame_blocks_file_actions_but_allows_repaint() {
 fn run(paths: Vec<PathBuf>, diagnostics: bool, portable: bool, empty: bool) -> Result<()> {
     // SAFETY: set awareness before the first HWND and before initializing Shell.
     unsafe {
-        SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2)
-            .or_else(|_| SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE))?;
+        if let Err(e) = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2)
+            && e.code() != ERROR_ACCESS_DENIED.to_hresult()
+            && let Err(fallback) =
+                SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE)
+            && fallback.code() != ERROR_ACCESS_DENIED.to_hresult()
+        {
+            return Err(fallback);
+        }
     }
     let Some(_instance) = tray::instance()? else {
         return Ok(());

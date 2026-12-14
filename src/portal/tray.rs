@@ -74,6 +74,7 @@ pub struct Tray {
     created: u32,
     retries: Cell<usize>,
     registrations: Cell<usize>,
+    available: Cell<bool>,
     version4: Cell<bool>,
     portable: bool,
 }
@@ -119,6 +120,7 @@ impl Tray {
             portable,
             retries: Cell::new(0),
             registrations: Cell::new(0),
+            available: Cell::new(false),
             version4: Cell::new(false),
         })
     }
@@ -131,9 +133,11 @@ impl Tray {
         // registration. Retry only a failed add, with a bounded backoff.
         unsafe {
             let _ = KillTimer(Some(h), RETRY);
+            self.available.set(false);
             if Shell_NotifyIconW(NIM_ADD, &self.data).as_bool()
                 || Shell_NotifyIconW(NIM_MODIFY, &self.data).as_bool()
             {
+                self.available.set(true);
                 self.version4
                     .set(Shell_NotifyIconW(NIM_SETVERSION, &self.data).as_bool());
                 self.registrations.set(self.registrations.get() + 1);
@@ -169,6 +173,11 @@ impl Tray {
             (0, ""),
             (6, "保存并退出"),
         ] {
+            // A title-bar menu remains usable if Explorer rejects registration.
+            // Don't offer to hide the last visible route back into the app.
+            if id == 3 && !self.available.get() {
+                continue;
+            }
             popup.add(id, text, false)?;
         }
         Ok(popup.show(self.hwnd(), pos))
@@ -266,7 +275,12 @@ impl Tray {
                 }
             }
             WM_CLOSE => 6,
-            msg if msg == WM_APP + 40 => 2,
+            msg if msg == WM_APP + 40 => {
+                if !self.available.get() && self.retries.get() == 0 {
+                    self.register();
+                }
+                2
+            }
             TEST if owner.diagnostics => match w.0 {
                 10 => return Some(LRESULT(self.registrations.get() as isize)),
                 11 => {
@@ -293,8 +307,15 @@ impl Tray {
             },
             _ => return None,
         };
+        self.invoke(owner, action, pos);
+        zero
+    }
+    pub fn card_menu(&self, owner: &manager::Manager, pos: POINT) {
+        self.invoke(owner, 0, pos);
+    }
+    fn invoke(&self, owner: &manager::Manager, action: usize, pos: POINT) {
         if owner.modal.replace(true) {
-            return zero;
+            return;
         }
         let result = if action == 0 {
             self.menu(owner, pos)
@@ -306,7 +327,7 @@ impl Tray {
             // SAFETY: only static strings and the owned hidden window are used.
             unsafe {
                 MessageBoxW(
-                    Some(h),
+                    Some(self.hwnd()),
                     w!("操作未完成。请检查配置目录和登录启动项权限。"),
                     TITLE,
                     MB_OK | MB_ICONWARNING,
@@ -314,7 +335,6 @@ impl Tray {
             }
         }
         owner.modal.set(false);
-        zero
     }
 }
 impl Drop for Tray {

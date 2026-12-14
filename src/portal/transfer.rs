@@ -217,6 +217,15 @@ impl Drop for Popup {
     }
 }
 thread_local! {static ACTIVE:RefCell<Option<(HWND,IContextMenu)>>=const{RefCell::new(None)};}
+/// Restores the previously active menu even if the popup fails or panics.
+struct Active(Option<(HWND, IContextMenu)>);
+impl Drop for Active {
+    fn drop(&mut self) {
+        let previous = self.0.take();
+        // Release the outgoing COM reference after the RefCell borrow ends.
+        drop(ACTIVE.replace(previous));
+    }
+}
 pub fn forward(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> Option<LRESULT> {
     if !matches!(
         m,
@@ -257,9 +266,10 @@ pub fn context(h: HWND, paths: &[PathBuf], pos: POINT) -> Result<()> {
     popup.add(0x7000, "在文件资源管理器中定位", false)?;
     popup.add(0x7001, "重命名…", false)?;
     popup.add(0x7002, "移到回收站…", false)?;
-    let old = ACTIVE.replace(Some((h, menu.clone())));
-    let id = popup.show(h, pos);
-    ACTIVE.set(old);
+    let id = {
+        let _active = Active(ACTIVE.replace(Some((h, menu.clone()))));
+        popup.show(h, pos)
+    };
     if id == 0 {
         return Ok(());
     }
@@ -405,6 +415,20 @@ fn check_parent(path: &Path) -> Result<()> {
     }
     Ok(())
 }
+fn move_without_replace(source: &Path, dest: &Path) -> Result<()> {
+    use windows::Win32::Storage::FileSystem::{MOVE_FILE_FLAGS, MoveFileExW};
+    let source = wide(source);
+    let dest = wide(dest);
+    // SAFETY: both terminated buffers live through the synchronous call.
+    // Never request replacement, even if the destination changed after validation.
+    unsafe {
+        MoveFileExW(
+            PCWSTR(source.as_ptr()),
+            PCWSTR(dest.as_ptr()),
+            MOVE_FILE_FLAGS(0),
+        )
+    }
+}
 pub fn rename(h: HWND, path: &Path, name: &str, expected: &Identity) -> Result<()> {
     let base = name
         .split('.')
@@ -436,8 +460,17 @@ pub fn rename(h: HWND, path: &Path, name: &str, expected: &Identity) -> Result<(
     expected.check(path)?;
     // Fail closed on existing names, including case-insensitive aliases.
     let dest = path.with_file_name(name);
-    match std::fs::symlink_metadata(dest) {
+    let same_entry = |dest: &Path| {
+        identity(dest).is_ok_and(|id| id == *expected)
+            && path
+                .file_name()
+                .is_some_and(|old| old.to_string_lossy().to_lowercase() == name.to_lowercase())
+    };
+    match std::fs::symlink_metadata(&dest) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Ok(_) if same_entry(&dest) => {
+            return move_without_replace(path, &dest);
+        }
         _ => {
             return Err(Error::new(
                 ERROR_ALREADY_EXISTS.to_hresult(),
@@ -505,8 +538,8 @@ mod tests {
 
     #[test]
     fn paste_rejects_replaced_directory_before_accessing_clipboard() -> Result<()> {
-        let root = std::env::temp_dir().join(format!("tiles-paste-{}", std::process::id()));
-        fs::create_dir(&root).unwrap();
+        let fixture = crate::fixture::Fixture::new();
+        let root = fixture.path();
         let dst = root.join("目标");
         fs::create_dir(&dst).unwrap();
         let id = directory_identity(&dst)?;
@@ -514,14 +547,13 @@ mod tests {
         fs::rename(&dst, root.join("old")).unwrap();
         fs::create_dir(&dst).unwrap();
         assert!(id.check_directory(&dst).is_err());
-        fs::remove_dir_all(root).unwrap();
         Ok(())
     }
 
     #[test]
     fn replacement_during_confirmation_is_rejected() -> Result<()> {
-        let root = std::env::temp_dir().join(format!("tiles-identity-{}", std::process::id()));
-        fs::create_dir(&root).unwrap();
+        let fixture = crate::fixture::Fixture::new();
+        let root = fixture.path();
         let path = root.join("同名.txt");
         fs::write(&path, "original").unwrap();
         let expected = identity(&path)?;
@@ -531,23 +563,16 @@ mod tests {
         assert!(expected.check(&path).is_err());
         assert!(rename(HWND::default(), &path, "new.txt", &expected).is_err());
         assert_eq!(fs::read(&path).unwrap(), b"replacement");
-        fs::remove_dir_all(root).unwrap();
         Ok(())
     }
 
     #[test]
     fn shell_selection_and_drag_negotiation() -> Result<()> {
         let _ole = Ole::start()?;
-        let root = std::env::temp_dir().join(format!(
-            "tiles-ole-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
+        let fixture = crate::fixture::Fixture::new();
+        let root = fixture.path();
         let dest = root.join("destination");
-        fs::create_dir_all(&dest).unwrap();
+        fs::create_dir(&dest).unwrap();
         let files = [root.join("测试.txt"), root.join("b.txt")];
         for file in &files {
             fs::write(file, b"sample").unwrap();
@@ -583,22 +608,14 @@ mod tests {
                 }
             }
         }
-        fs::remove_dir_all(root).unwrap();
         Ok(())
     }
 
     #[test]
     fn local_shell_drop_and_rename() -> Result<()> {
         let _ole = Ole::start()?;
-        let root = std::env::temp_dir().join(format!(
-            "DesktopTiles-operations-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
-        fs::create_dir(&root).unwrap();
+        let fixture = crate::fixture::Fixture::new();
+        let root = fixture.path();
         let dest = root.join("out");
         fs::create_dir(&dest).unwrap();
         let h = HWND::default();
@@ -662,7 +679,32 @@ mod tests {
             assert!(done(), "no destination for {name}");
             assert_eq!(src.exists(), expected != DROPEFFECT_MOVE);
         }
-        fs::remove_dir_all(root).unwrap();
+        Ok(())
+    }
+
+    #[test]
+    fn case_only_rename_keeps_the_same_file() -> Result<()> {
+        let _ole = Ole::start()?;
+        let fixture = crate::fixture::Fixture::new();
+        let root = fixture.path();
+        let source = root.join("Case.txt");
+        fs::write(&source, b"case").unwrap();
+        let occupied = root.join("unrelated.txt");
+        fs::write(&occupied, b"keep").unwrap();
+        // Exercise the final filesystem call independently of the metadata precheck.
+        assert!(move_without_replace(&source, &occupied).is_err());
+        assert_eq!(fs::read(&occupied).unwrap(), b"keep");
+        assert_eq!(fs::read(&source).unwrap(), b"case");
+        fs::remove_file(occupied).unwrap();
+        let id = identity(&source)?;
+        rename(HWND::default(), &source, "CASE.txt", &id)?;
+        let names = fs::read_dir(root)
+            .unwrap()
+            .flatten()
+            .map(|entry| entry.file_name())
+            .collect::<Vec<_>>();
+        assert_eq!(names, vec![std::ffi::OsString::from("CASE.txt")]);
+        assert_eq!(fs::read(root.join("CASE.txt")).unwrap(), b"case");
         Ok(())
     }
 }
@@ -671,7 +713,7 @@ mod tests {
 mod lifecycle {
     use super::*;
     use crate::shell::Decoder;
-    use desktop_host::Window;
+    use desktop_tiles::Window;
 
     unsafe extern "system" fn test_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
         // SAFETY: forward the original User32 callback unchanged. No Rust user code.

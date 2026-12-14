@@ -65,6 +65,17 @@ try{
     Start-Layout
     $b=Get-Bounds
     Assert-Probe ($b[0] -eq 155 -and $b[1] -eq 135 -and ($b[2]-$b[0]) -eq ($a[2]-$a[0]) -and (Send-Probe 0x800A 26) -eq 1 -and (Send-Probe 0x800A 25) -eq 1 -and (Send-Probe 0x800A 11) -eq 1) 'Position, size, lock, view and sort after restart'
+    # Simulate session broadcasts only on this test instance's controller.
+    $card=$h
+    Click-Card 335 378
+    try{
+        $h=[Probe]::FindWindowExW(0,0,'DesktopTiles.Controller','DesktopTiles')
+        Assert-Probe ((Send-Probe 0x11) -eq 1) 'Session query accepted'
+        [void](Send-Probe 0x16 0)
+        Assert-Probe ((Get-Content $file -Raw|ConvertFrom-Json).widgets[0].view -eq 'list') 'Cancelled session retains debounce'
+        [void](Send-Probe 0x16 1)
+        Assert-Probe ((Get-Content $file -Raw|ConvertFrom-Json).widgets[0].view -eq 'grid') 'Confirmed session flush'
+    }finally{$h=$card}
     Stop-Layout
     Copy-Item $file "$file.bak" -Force
     [IO.File]::WriteAllText($file,'{')

@@ -18,7 +18,7 @@ use std::{
         mpsc::{self, Receiver, Sender},
     },
     thread,
-    time::Instant,
+    time::{Duration, Instant},
 };
 use windows::{
     Win32::{Foundation::*, System::Threading::INFINITE, UI::WindowsAndMessaging::PostMessageW},
@@ -76,6 +76,7 @@ struct Client {
     query: Option<Box<crate::search::Query>>,
     mailbox: Arc<Mailbox>,
     sort: Sort,
+    show_hidden: bool,
     revision: u64,
 }
 #[derive(Clone)]
@@ -179,7 +180,13 @@ impl Directories {
             thread: Some(thread),
         })
     }
-    pub fn subscribe(&self, path: PathBuf, sort: Sort, h: HWND) -> Option<Subscription> {
+    pub fn subscribe(
+        &self,
+        path: PathBuf,
+        sort: Sort,
+        show_hidden: bool,
+        h: HWND,
+    ) -> Option<Subscription> {
         let id = self.next.fetch_add(1, Ordering::Relaxed);
         let mailbox = Arc::new(Mailbox {
             hwnd: h.0 as usize,
@@ -193,6 +200,7 @@ impl Directories {
             query: None,
             mailbox: mailbox.clone(),
             sort,
+            show_hidden,
             revision: 0,
         };
         self.commands
@@ -261,6 +269,8 @@ struct Source {
     contents: Option<Watch>,
     parent: Option<Parent>,
     reattach: bool,
+    retry: Option<Instant>,
+    retries: u8,
     batch: Batch,
     index: Index,
     problem: Option<Problem>,
@@ -292,7 +302,7 @@ impl Source {
             let listing = match self.problem {
                 Some(err) => Err(err),
                 None => {
-                    let base = self.index.listing(client.sort);
+                    let base = self.index.listing(client.sort, client.show_hidden);
                     Ok(match &client.query {
                         Some(query) => query.apply(&base),
                         None => base,
@@ -324,15 +334,39 @@ impl Source {
             Ok(index) => {
                 self.problem = None;
                 self.index = index;
+                if self.contents.is_none() {
+                    // Enumeration can succeed even when opening the watch failed.
+                    self.schedule_retry();
+                } else {
+                    self.retry = None;
+                }
             }
             Err(e) => {
                 self.problem = Some(e);
                 self.contents = None;
                 self.index = Index::default();
+                if e == Problem::Unsupported || (e == Problem::Missing && self.parent.is_some()) {
+                    // Permanent rejection or a parent already monitoring creation.
+                    self.retry = None;
+                } else {
+                    self.schedule_retry();
+                }
             }
         }
         self.stats.live = self.contents.is_some();
         self.publish(None)
+    }
+    fn schedule_retry(&mut self) {
+        // A transient lock, ACL change or share reconnect recovers without
+        // polling every second. A directory that stays missing exhausts the
+        // budget and then waits for a volume notification or manual refresh.
+        if self.capacity == 0 || self.retries >= 8 {
+            self.retry = None;
+            return;
+        }
+        let delay = (1u64 << self.retries.min(5)).min(30);
+        self.retries = self.retries.saturating_add(1);
+        self.retry = Some(Instant::now() + Duration::from_secs(delay));
     }
     fn reconnect(&mut self) {
         self.contents = None;
@@ -343,6 +377,26 @@ impl Source {
         self.key = key(&self.path);
         self.reattach = false;
         self.rebuild(true)
+    }
+    fn retry_watch(&mut self) {
+        self.retry = None;
+        if self.problem.is_some() {
+            self.reconnect();
+            return;
+        }
+        // Do not enumerate a readable directory repeatedly just because its
+        // filesystem does not support notifications. Reconcile once on recovery.
+        if shell::validate_directory(&self.path).is_err() {
+            self.reconnect();
+            return;
+        }
+        match Watch::new(&self.path, false, self.capacity) {
+            Ok(watch) => {
+                self.contents = Some(watch);
+                self.rebuild(false);
+            }
+            Err(_) => self.schedule_retry(),
+        }
     }
     fn ready(&mut self, parent: bool) {
         let now = Instant::now();
@@ -372,6 +426,7 @@ impl Source {
             let Some(w) = &mut self.contents else { return };
             match w.complete() {
                 Ok(changes) => {
+                    self.retries = 0;
                     if let Some(records) = &changes {
                         self.stats.records += records.len() as u64;
                     } else {
@@ -381,6 +436,8 @@ impl Source {
                 }
                 Err(_) => {
                     self.contents = None;
+                    // Some providers accept a read and complete it with an error.
+                    // Back off even when initial submission succeeded.
                     self.batch.add(None, now);
                 }
             }
@@ -442,6 +499,8 @@ impl Service {
             contents: None,
             parent: None,
             reattach: false,
+            retry: None,
+            retries: 0,
             batch: Batch::default(),
             index: Index::default(),
             problem: None,
@@ -500,6 +559,7 @@ impl Service {
                 for s in &mut self.sources {
                     if let Some(c) = s.clients.get_mut(&id) {
                         c.revision = revision;
+                        s.retries = 0;
                         s.reconnect();
                         break;
                     }
@@ -522,11 +582,21 @@ impl Service {
                     source.flush()
                 }
             }
+            let now = Instant::now();
+            for source in &mut self.sources {
+                if source.retry.is_some_and(|due| due <= now) {
+                    source.retry_watch();
+                }
+            }
             let mut timeout = INFINITE;
             let mut events = Vec::new();
             let mut ids = Vec::new();
             for (index, source) in self.sources.iter().enumerate() {
                 if let Some(due) = source.batch.due {
+                    timeout = timeout
+                        .min(due.saturating_duration_since(Instant::now()).as_millis() as u32 + 1);
+                }
+                if let Some(due) = source.retry {
                     timeout = timeout
                         .min(due.saturating_duration_since(Instant::now()).as_millis() as u32 + 1);
                 }

@@ -2,7 +2,7 @@ use crate::{
     layout::{FOOT, Hit, rect},
     state::State,
 };
-use desktop_host::renderer::{Canvas, Graphics, color};
+use desktop_tiles::renderer::{Canvas, Graphics, color};
 use windows::Win32::Graphics::Direct2D::Common::D2D1_COLOR_F;
 fn folder(c: &Canvas, x: f32, y: f32, unit: f32) {
     let fill = |dx: f32, dy: f32, w: f32, h: f32, r: f32, shade| {
@@ -174,7 +174,14 @@ pub fn draw(c: &Canvas, g: &Graphics, s: &mut State) {
                     dim,
                 );
             }
-            let label = entry.name.to_string_lossy();
+            let name = if s.saved.show_extensions || entry.folder {
+                entry.name.as_os_str()
+            } else {
+                std::path::Path::new(&entry.name)
+                    .file_stem()
+                    .unwrap_or(&entry.name)
+            };
+            let label = name.to_string_lossy();
             if grid.list {
                 c.text(
                     &label,

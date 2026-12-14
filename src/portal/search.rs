@@ -229,6 +229,7 @@ mod tests {
                 name.into(),
                 i == 3,
                 false,
+                false,
                 i as u64,
                 0,
             ))

@@ -21,7 +21,7 @@ pub const LISTED: u32 = WM_APP + 20;
 pub const IMAGES: u32 = WM_APP + 21;
 pub const OPENED: u32 = WM_APP + 22;
 
-use desktop_host::cache::Cache;
+use desktop_tiles::cache::Cache;
 use std::{cell::OnceCell, rc::Rc};
 
 struct Mail<Q, T> {

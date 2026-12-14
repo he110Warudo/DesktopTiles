@@ -17,13 +17,6 @@ pub enum Theme {
 }
 #[derive(Default, Clone, Copy, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub enum DesktopMode {
-    #[default]
-    Auto,
-    Bottom,
-}
-#[derive(Default, Clone, Copy, Eq, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
 pub enum View {
     #[default]
     Grid,
@@ -42,10 +35,13 @@ pub enum Field {
 #[derive(Default, Clone, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Settings {
-    pub desktop_mode: DesktopMode,
     pub theme: Theme,
-    pub show_thumbnails: bool,
     pub start_with_windows: bool,
+    // Keep older preferences on disk even when this build does not expose them.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub desktop_mode: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub show_thumbnails: Option<bool>,
 }
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
@@ -360,6 +356,13 @@ pub fn save(path: &Path, cfg: &Config) -> io::Result<()> {
 mod tests {
     use super::*;
     #[test]
+    fn saving_preserves_legacy_settings() {
+        let cfg = decode(br#"{"version":2,"settings":{"desktopMode":"bottom","showThumbnails":true},"widgets":[]}"#).unwrap();
+        let saved = serde_json::to_value(cfg).unwrap();
+        assert_eq!(saved["settings"]["desktopMode"], "bottom");
+        assert_eq!(saved["settings"]["showThumbnails"], true);
+    }
+    #[test]
     fn migration() {
         let c = decode(br#"{"version":0,"folders":["D:\\work"]}"#).unwrap();
         assert_eq!(c.widgets[0].title, "work");
@@ -370,21 +373,21 @@ mod tests {
     }
     #[test]
     fn oversized_config_is_never_moved_or_overwritten() {
-        let dir = std::env::temp_dir().join(format!("tiles-big-{}", stamp()));
-        fs::create_dir(&dir).unwrap();
+        let fixture = crate::fixture::Fixture::new();
+        let dir = fixture.path();
         let path = dir.join("config.json");
         let data = vec![b' '; MAX_CONFIG_BYTES + 1];
         fs::write(&path, &data).unwrap();
         assert!(matches!(load(&path), Err(e) if e.kind() == io::ErrorKind::Unsupported));
         assert!(save(&path, &Config::default()).is_err());
         assert_eq!(fs::read(&path).unwrap(), data);
-        assert_eq!(fs::read_dir(&dir).unwrap().count(), 1);
-        fs::remove_dir_all(dir).unwrap();
+        assert_eq!(fs::read_dir(dir).unwrap().count(), 1);
     }
 
     #[test]
     fn recovery() {
-        let dir = std::env::temp_dir().join(format!("tiles-test-{}", stamp()));
+        let fixture = crate::fixture::Fixture::new();
+        let dir = fixture.path();
         let file = dir.join("config.json");
         let mut cfg = Config::default();
         save(&file, &cfg).unwrap();
@@ -393,7 +396,6 @@ mod tests {
         fs::write(&file, b"{").unwrap();
         let (recovered, warn) = load(&file).unwrap();
         assert!(warn && recovered.widgets.is_empty());
-        assert_eq!(fs::read_dir(&dir).unwrap().count(), 2);
-        fs::remove_dir_all(dir).unwrap();
+        assert_eq!(fs::read_dir(dir).unwrap().count(), 2);
     }
 }

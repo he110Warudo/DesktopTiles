@@ -1,10 +1,7 @@
 //! Win32 desktop host and Direct2D rendering for DesktopTiles.
-#[cfg(feature = "portal")]
 pub mod cache;
-#[cfg(feature = "renderer")]
 pub mod frame;
 mod host;
-#[cfg(feature = "renderer")]
 pub mod renderer;
 pub use host::{DesktopHost, Strategy};
 use windows::{

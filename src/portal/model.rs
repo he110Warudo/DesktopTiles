@@ -39,6 +39,7 @@ pub enum IconKey {
 pub struct Entry {
     pub name: OsString,
     pub folder: bool,
+    pub hidden: bool,
     pub key: IconKey,
     pub(super) folded: String,
     pub size: u64,
@@ -50,6 +51,7 @@ impl Entry {
         name: OsString,
         folder: bool,
         restricted: bool,
+        hidden: bool,
         size: u64,
         modified: u64,
     ) -> Self {
@@ -68,6 +70,7 @@ impl Entry {
         Self {
             name,
             folder,
+            hidden,
             key,
             folded,
             size,
@@ -159,10 +162,10 @@ mod tests {
     fn sorts_preserve_real_identity_and_folder_priority() {
         let root = Path::new(r"C:\local");
         let data = Arc::new(vec![
-            Arc::new(Entry::new(root, "z.txt".into(), false, false, 3, 80)),
-            Arc::new(Entry::new(root, "a.txt".into(), false, false, 1, 33)),
-            Arc::new(Entry::new(root, "Last".into(), true, false, 0, 0)),
-            Arc::new(Entry::new(root, "B.txt".into(), false, false, 9, 44)),
+            Arc::new(Entry::new(root, "z.txt".into(), false, false, false, 3, 80)),
+            Arc::new(Entry::new(root, "a.txt".into(), false, false, false, 1, 33)),
+            Arc::new(Entry::new(root, "Last".into(), true, false, false, 0, 0)),
+            Arc::new(Entry::new(root, "B.txt".into(), false, false, false, 9, 44)),
         ]);
         let a = Listing::sorted(data.clone(), 0, Sort::Name);
         let b = Listing::sorted(data.clone(), 0, Sort::Modified);
@@ -181,7 +184,15 @@ mod tests {
     #[test]
     fn placeholders_do_not_use_per_file_icons() {
         for name in ["sync.exe", "图标.ico", "share.lnk"] {
-            let e = Entry::new(Path::new(r"C:\local"), name.into(), false, true, 1, 0);
+            let e = Entry::new(
+                Path::new(r"C:\local"),
+                name.into(),
+                false,
+                true,
+                false,
+                1,
+                0,
+            );
             assert!(matches!(e.key, IconKey::Type(_)));
         }
         assert_eq!(

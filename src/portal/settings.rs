@@ -232,10 +232,12 @@ fn isolated_run_value_roundtrip() -> Result<()> {
     let cmd = command(true)?;
     assert!(String::from_utf16_lossy(&cmd).ends_with("\" --portable\0"));
     assert!(read(key, &cmd) == Startup::Off);
-    change(key, &cmd, true)?;
+    change(key, &cmd, true)
+        .map_err(|e| Error::new(e.code(), format!("写入独立测试键失败，{e}")))?;
     assert!(read(key, &cmd) == Startup::On);
     assert!(change(key, &command(false)?, false).is_err());
-    change(key, &cmd, false)?;
+    change(key, &cmd, false)
+        .map_err(|e| Error::new(e.code(), format!("删除独立测试值失败，{e}")))?;
     assert!(read(key, &cmd) == Startup::Off);
     // SAFETY: unique, now empty, non-Run test key. No user startup entry is touched.
     unsafe { RegDeleteKeyW(HKEY_CURRENT_USER, key).ok()? }
