@@ -63,7 +63,15 @@
 | 多显示器 | [21 项检查](evidence/phase10/displays.json) 通过。双屏 120 与 144 DPI，卡片实测 590 × 500 与 708 × 600 像素。确认当前虚拟桌面归属和无边框覆盖窗口层级。显示拓扑、锁屏和挂起采用模拟消息。 |
 | Windows Shell | [本地 COM 用例](evidence/phase10/tests.txt) 验证复制、移动、快捷方式、冲突和重命名。没有改动用户剪贴板或回收站。跨进程实际鼠标拖放、跨卷冲突和第三方菜单扩展仍需人工验证。 |
 
-[Phase 8 实机记录](DISPLAYS.md) 包含 Win+D，属于历史构建。本轮未主动切换用户桌面。Win+M、任务栏显示桌面、普通 Alt+Tab 与最大化窗口的跨版本行为、实际 Explorer 重启、锁屏、睡眠、虚拟桌面切换、物理热插拔、分辨率切换、独占全屏游戏及 Windows 10 仍不作兼容性承诺。保留现有会话，未通过注入或未公开的 Shell 消息强制维持层级。
+## 发布包实机补测
+
+以下记录与上面的 Release 文件 SHA-256 相同。测试使用隔离便携配置。所有测试窗口均已退出，用户原来的 Explorer 会话保留。
+
+- [Win+D 和双屏复测](evidence/phase10/show-desktop.json) 通过 22 项检查，显示桌面后确认桌面在前台，卡片可见且位置未变。
+- [虚拟桌面切换](evidence/phase10/virtual.json) 在当前 Windows 11 上表现为**跨桌面共享**。通过两个临时标记窗口确认桌面 ID 发生变化。初次测试假设切换后卡片会被系统隐藏，该断言失败。复测使用 [IVirtualDesktopManager](https://learn.microsoft.com/en-us/windows/win32/api/shobjidl_core/nf-shobjidl_core-ivirtualdesktopmanager-iswindowoncurrentvirtualdesktop)、DWM 遮蔽状态及屏幕坐标命中交叉检查。原标记窗口不在新桌面，卡片仍属于当前桌面、未被遮蔽，命中结果为原卡片 HWND。它没有变成前台或置顶窗口。确认新桌面没有其他应用窗口后关闭，返回原桌面，原前台、卡片位置和桌面层级均恢复，测试点击成功。不能依赖虚拟桌面隔离卡片名称或内容。
+- [隐藏窗口预检](evidence/phase10/d3d-hidden.json) 通过后，在 2560 × 1440 显示器上运行自建的 D3D11 硬件游戏循环。每次约 1.9 秒，使用双缓冲翻转模型、重力和碰撞更新以及垂直同步。[无边框全屏](evidence/phase10/d3d-windowed.json) 成功呈现 315 帧，[DXGI 全屏](evidence/phase10/d3d-fullscreen.json) 成功呈现 311 帧。[SetFullscreenState](https://learn.microsoft.com/en-us/windows/win32/api/dxgi/nf-dxgi-idxgiswapchain-setfullscreenstate) 返回 S_OK，开始和结束时 GetFullscreenState 均为 TRUE。两次测试都未检测到前台丢失、卡片越过测试窗口或呈现被遮挡。卡片帧计数保持 1。屏幕尺寸和原前台均恢复。持续绘制仅在测试程序内发生。该结果不能证明特定游戏、反作弊组件或驱动的独占扫描输出路径兼容。
+
+Win+M、任务栏显示桌面、普通 Alt+Tab 与最大化窗口的跨版本行为、实际 Explorer 重启、锁屏、睡眠、物理热插拔、分辨率切换及 Windows 10 仍不作兼容性承诺。未通过注入或未公开的 Shell 消息强制维持层级。
 
 ## 复测
 
@@ -84,4 +92,17 @@ pwsh -NoProfile -File tests/scale.ps1 -Seconds 10
 pwsh -NoProfile -File tests/endurance.ps1
 pwsh -NoProfile -File tests/residency.ps1 -Seconds 10
 pwsh -NoProfile -File tests/residency.ps1 -Seconds 3600 -Interval 60 -Cycles 0 -LockLayout
+```
+
+### 可选的前台兼容性检查
+
+以下检查会临时切换桌面或覆盖屏幕。请先保存工作，使用空闲测试会话，关闭其他版本的卡片。虚拟桌面脚本使用 Win+Ctrl+D 创建临时桌面，只在通过身份及空桌面检查后发送关闭快捷键。如果检测到干扰，可能会保留新桌面。全屏程序支持 Esc 退出。C++、C# 和 PowerShell 仅用于测试。请在 Visual Studio x64 开发者 PowerShell 下运行，先按上文编译应用。
+
+```powershell
+cl.exe /nologo /W4 /WX /std:c++17 /EHsc /O2 /MT /Fetarget\present.exe /Fotarget\present.obj tests\fixtures\present.cpp
+pwsh -NoProfile -File tests/presentation.ps1
+pwsh -NoProfile -File tests/presentation.ps1 -Show
+pwsh -NoProfile -File tests/presentation.ps1 -Show -Exclusive
+pwsh -NoProfile -File tests/virtual.ps1 -CreateTemporaryDesktop
+pwsh -NoProfile -File tests/displays.ps1 -WinD
 ```

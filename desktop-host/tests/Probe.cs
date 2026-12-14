@@ -122,6 +122,18 @@ public static class Probe {
             if(GetAsyncKeyState(k)<0)return false;
         return true;
     }
+    // Only the explicit, guarded virtual-desktop harness calls this.
+    public static void DesktopChord(ushort key){
+        if(key!=0x44 && key!=0x73 && key!=0x25) throw new ArgumentOutOfRangeException("key");
+        if(!Neutral() || GetAsyncKeyState(key)<0 || IntPtr.Size!=8) throw new Exception("Input in use or not x64");
+        var keys=new[]{new KeyInput(0x5b,false),new KeyInput(17,false),new KeyInput(key,false),
+            new KeyInput(key,true),new KeyInput(17,true),new KeyInput(0x5b,true)};
+        var n=SendInput(6,keys,40);
+        if(n!=6){
+            if(n>0) SendInput(3,new[]{keys[3],keys[4],keys[5]},40);
+            throw new Exception("Desktop chord was not delivered completely");
+        }
+    }
     public static void WinD(){
         if(!Neutral() || IntPtr.Size!=8)throw new Exception("Input in use or not x64");
         var keys=new[]{new KeyInput(0x5b,false),new KeyInput(0x44,false),new KeyInput(0x44,true),new KeyInput(0x5b,true)};

@@ -44,6 +44,24 @@ public static class Displays {
         [PreserveSig] int GetWindowDesktopId(IntPtr h,out Guid id);
         [PreserveSig] int MoveWindowToDesktop(IntPtr h,ref Guid id);
     }
+    public static Guid DesktopId(IntPtr h){
+        var manager=(IVirtualDesktopManager)new DesktopManager();
+        try{
+            Guid id;
+            return manager.GetWindowDesktopId(h,out id)<0 ? Guid.Empty : id;
+        }finally{Marshal.ReleaseComObject(manager);}
+    }
+    public static IntPtr Marker(){
+        return CreateWindowExW(0x08040000,"STATIC","DesktopTiles test marker",0x90000004,0,0,2,2,IntPtr.Zero,IntPtr.Zero,IntPtr.Zero,IntPtr.Zero);
+    }
+    delegate bool Visit(IntPtr h, IntPtr arg);
+    [DllImport("user32.dll")] static extern bool EnumWindows(Visit action, IntPtr arg);
+    public static IntPtr[] Windows(){
+        var list=new List<IntPtr>();
+        if(!EnumWindows(delegate(IntPtr h, IntPtr arg){list.Add(h); return true;},IntPtr.Zero))
+            throw new Exception("Cannot enumerate windows");
+        return list.ToArray();
+    }
     public static int Current(IntPtr h){
         var manager=(IVirtualDesktopManager)new DesktopManager();
         try{

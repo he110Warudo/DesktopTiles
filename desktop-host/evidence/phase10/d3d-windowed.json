@@ -1,0 +1,30 @@
+{
+  "SHA256": "8BBDB66B48DEC5B47F251426B4EBBA9123B492D5F379CBA0D9E5DDE6E5EEB527",
+  "OS": "10.0.26300.0",
+  "Mode": 1,
+  "D3D": {
+    "width": 2560,
+    "height": 1440,
+    "featureLevel": 45056,
+    "exclusiveRequested": 0,
+    "modeResult": "00000000",
+    "fullscreenStart": 0,
+    "fullscreenEnd": 0,
+    "presented": 315,
+    "occluded": 0,
+    "focusOrOrderLoss": 0,
+    "sameBounds": 1
+  },
+  "PriorForegroundRestored": true,
+  "BeforeFrames": 1,
+  "AfterFrames": 1,
+  "Checks": [
+    "Isolated portal",
+    "Output bounds unchanged and no Z-order violation",
+    "Rendered consecutive frames while above card",
+    "Card visible on return",
+    "Layout and desktop order preserved",
+    "DPI unchanged, not topmost",
+    "Normal exit"
+  ]
+}

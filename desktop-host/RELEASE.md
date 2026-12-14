@@ -49,6 +49,6 @@ Get-FileHash .\target\x86_64-pc-windows-msvc\release\DesktopTiles.exe -Algorithm
 
 ## 支持范围
 
-本包在 Windows 11 x64 build 26300 上验证。Windows 10、ARM64、独占全屏游戏和真实 Explorer 重启等未获得完整实机覆盖。应用使用独立顶层窗口，Shell 重排时卡片显示可能受影响。单项拖出和系统接收多项拖入可用，卡片内多选和键盘导航有限。虚拟分组、高清缩略图、文件预览、专用布局导入导出、全局快捷键和完整的 UI Automation 支持尚未提供。
+本包在 Windows 11 x64 build 26300 上验证。此系统上卡片跨虚拟桌面可见，请勿依赖桌面切换隐藏敏感文件名。Win+D、虚拟桌面切换、自建 D3D11 无边框和 DXGI 全屏程序均已实测。Windows 10、ARM64、特定商业游戏和真实 Explorer 重启等未获得完整实机覆盖。应用使用独立顶层窗口，Shell 重排时卡片显示可能受影响。单项拖出和系统接收多项拖入可用，卡片内多选和键盘导航有限。虚拟分组、高清缩略图、文件预览、专用布局导入导出、全局快捷键和完整的 UI Automation 支持尚未提供。
 
 [性能和兼容性报告](VALIDATION.md) 记录了样本、异常、测量口径和复测方法。三个和五个普通目录的总工作集高于 30 MiB 的预算。
