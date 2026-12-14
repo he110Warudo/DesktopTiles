@@ -3,7 +3,7 @@
 version = 4
 
 [[package]]
-name = "desktop-tiles"
+name = "desktop-host"
 version = "0.1.0"
 dependencies = [
  "serde",
@@ -143,7 +143,6 @@ checksum = "6c1de418ec955682054a08c9a2925719c76af9408397fd89fc7c2418bd3b2551"
 dependencies = [
  "windows-core",
  "windows-link",
- "windows-threading",
 ]
 
 [[package]]
@@ -185,15 +184,6 @@ name = "windows-strings"
 version = "0.101.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3301e29c2a308301e0e84fe4242684b1310864f3e15aba65b4ae41f1a44f7f95"
-dependencies = [
- "windows-link",
-]
-
-[[package]]
-name = "windows-threading"
-version = "0.101.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4e1e41d72a0564ebe2cbb9487ed918acfc71d541683b84816a424dc3c7939592"
 dependencies = [
  "windows-link",
 ]

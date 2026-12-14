@@ -1,4 +1,4 @@
-// Windows x64 measurements used only by verify.ps1. Do not ship with the EXE.
+// Windows x64 measurements shared by the integration tests.
 using System;
 using System.Runtime.InteropServices;
 using System.Text;

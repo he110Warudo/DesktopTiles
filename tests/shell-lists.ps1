@@ -1,4 +1,4 @@
-# Dot-sourced by verify.ps1 -Taskbar or -ShellLists. Store counts, not other application titles.
+# Dot-sourced by release-shell.ps1. Store counts, not other application titles.
 Add-Type -Path (Join-Path $PSScriptRoot 'Control.cs')
 function Read-ShellEntries([IntPtr]$window,[string]$area) {
     $deadline=[DateTime]::UtcNow.AddSeconds(2)

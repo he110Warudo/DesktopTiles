@@ -1,4 +1,4 @@
-//! Shared Win32 host for the GDI and Direct2D probes.
+//! Win32 desktop host and Direct2D rendering for DesktopTiles.
 #[cfg(feature = "portal")]
 pub mod cache;
 #[cfg(feature = "renderer")]
