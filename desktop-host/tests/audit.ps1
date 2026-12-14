@@ -1,5 +1,6 @@
 param([string]$Exe=(Join-Path $PSScriptRoot '..\target\release\DesktopTiles.exe'),
-      [ValidateRange(1,300)][int]$Seconds=30)
+      [ValidateRange(1,300)][int]$Seconds=30,
+      [switch]$DailyOnly)
 $ErrorActionPreference='Stop'
 $exeFile=Get-Item -LiteralPath $Exe
 $out=Join-Path $PSScriptRoot ('..\target\scale-'+[guid]::NewGuid().ToString('N'))
@@ -17,7 +18,8 @@ $paths=foreach($n in 1..20){
     '"'+$dir+'"'
 }
 $samples=[ordered]@{}
-foreach($count in 1,5,20,1000,10000){
+$cases=if($DailyOnly){5}else{1,5,20,1000,10000}
+foreach($count in $cases){
     'case '+$count; $nCards=[Math]::Min($count,20); $items=7
     if($count -eq 1 -or $count -ge 1000){
         $nCards=1;$items=if($count -eq 1){0}else{$count}
@@ -69,4 +71,3 @@ foreach($count in 1,5,20,1000,10000){
     Bytes=$exeFile.Length;SHA256=(Get-FileHash $exeFile.FullName).Hash;Samples=$samples;Checks=$checks
 }|ConvertTo-Json -Depth 7|Set-Content -LiteralPath (Join-Path $out 'report.json') -Encoding utf8
 "Passed $($checks.Count) checks"
-

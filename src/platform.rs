@@ -16,14 +16,15 @@ pub fn wide(s: impl AsRef<OsStr>) -> Vec<u16> {
 pub fn raw(handle: &OwnedHandle) -> HANDLE {
     HANDLE(handle.as_raw_handle())
 }
-pub struct Ole;
+// OLE initialization belongs to this thread. Only start may construct the guard.
+pub struct Ole(std::marker::PhantomData<std::rc::Rc<()>>);
 impl Ole {
     pub fn start() -> Result<Self> {
         // SAFETY: called on the UI thread, balanced by the local guard after all Shell objects drop.
         unsafe {
             OleInitialize(None)?;
         }
-        Ok(Self)
+        Ok(Self(std::marker::PhantomData))
     }
 }
 impl Drop for Ole {

@@ -50,7 +50,12 @@ pub fn local(path: &Path) -> bool {
             let Component::Normal(name) = part else {
                 return false;
             };
-            if name.as_encoded_bytes().contains(&0) {
+            if matches!(name.as_encoded_bytes().last(), Some(b'.' | b' '))
+                || name
+                    .as_encoded_bytes()
+                    .iter()
+                    .any(|b| matches!(*b, 0 | b':'))
+            {
                 return false;
             }
             p.push(name);
@@ -136,14 +141,15 @@ fn event(manual: bool) -> io::Result<OwnedHandle> {
         ))
     }
 }
+type NotifyBuffer = [u32; 8192];
 struct Io {
     over: OVERLAPPED,
-    buf: [u32; 8192],
+    buf: NotifyBuffer,
 }
 struct Watch {
     dir: OwnedHandle,
     signal: OwnedHandle,
-    io: Box<Io>,
+    io: Box<std::cell::UnsafeCell<Io>>,
     pending: bool,
     parent: bool,
 }
@@ -167,13 +173,13 @@ impl Watch {
                 .0,
             );
             let signal = event(true)?;
-            let io = Box::new(Io {
+            let io = Box::new(std::cell::UnsafeCell::new(Io {
                 over: OVERLAPPED {
                     hEvent: raw(&signal),
                     ..Default::default()
                 },
                 buf: [0; 8192],
-            });
+            }));
             let mut watch = Self {
                 dir,
                 signal,
@@ -186,17 +192,20 @@ impl Watch {
         }
     }
     fn arm(&mut self) -> io::Result<()> {
+        if self.pending {
+            return Err(io::ErrorKind::WouldBlock.into());
+        }
         // SAFETY: no operation in flight. Only the kernel accesses the allocation until finish.
         unsafe {
             ResetEvent(raw(&self.signal))?;
-            self.io.over = OVERLAPPED {
+            (*self.io.get()).over = OVERLAPPED {
                 hEvent: raw(&self.signal),
                 ..Default::default()
             };
             ReadDirectoryChangesW(
                 raw(&self.dir),
-                self.io.buf.as_mut_ptr().cast(),
-                size_of_val(&self.io.buf) as u32,
+                (&raw mut (*self.io.get()).buf).cast(),
+                size_of::<NotifyBuffer>() as u32,
                 false,
                 if self.parent {
                     FILE_NOTIFY_CHANGE_DIR_NAME
@@ -211,7 +220,7 @@ impl Watch {
                         | FILE_NOTIFY_CHANGE_SECURITY
                 },
                 None,
-                Some(&mut self.io.over),
+                Some(&raw mut (*self.io.get()).over),
                 None,
             )?;
             self.pending = true;
@@ -221,15 +230,21 @@ impl Watch {
     fn finish(&mut self, names: &mut HashMap<OsString, bool>) -> io::Result<bool> {
         let mut n = 0;
         // SAFETY: wait through completion before reading the kernel-reported byte range.
-        let result =
-            unsafe { GetOverlappedResult(raw(&self.dir), &raw const self.io.over, &mut n, true) };
+        let result = unsafe {
+            GetOverlappedResult(
+                raw(&self.dir),
+                &raw const (*self.io.get()).over,
+                &mut n,
+                true,
+            )
+        };
         self.pending = false;
         result?;
         // SAFETY: successful completion and bounded length, buffer remains owned until rearm.
         let data = unsafe {
             std::slice::from_raw_parts(
-                self.io.buf.as_ptr().cast(),
-                (n as usize).min(size_of_val(&self.io.buf)),
+                (*self.io.get()).buf.as_ptr().cast(),
+                (n as usize).min(size_of::<NotifyBuffer>()),
             )
         };
         let full = changed(data, names).is_none();
@@ -243,7 +258,7 @@ impl Drop for Watch {
             // SAFETY: cancellation is asynchronous. Drain even if CancelIoEx lost the completion race.
             unsafe {
                 let mut n = 0;
-                let over = &raw const self.io.over;
+                let over = &raw const (*self.io.get()).over;
                 let _ = CancelIoEx(raw(&self.dir), Some(over));
                 let _ = GetOverlappedResult(raw(&self.dir), over, &mut n, true);
             }

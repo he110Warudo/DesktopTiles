@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 use std::{
     collections::HashSet,
     fs,
-    io::{self, Write},
+    io::{self, Read, Write},
     path::{Path, PathBuf},
     time::{SystemTime, UNIX_EPOCH},
 };
@@ -245,8 +245,40 @@ fn decode(data: &[u8]) -> io::Result<Config> {
     }
     Ok(cfg)
 }
+pub fn lock(path: &Path) -> io::Result<fs::File> {
+    if !path.is_absolute() {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
+    fs::create_dir_all(path.parent().ok_or(io::ErrorKind::InvalidInput)?)?;
+    let lock = fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(path.with_extension("json.lock"))?;
+    lock.try_lock()
+        .map_err(|e| io::Error::other(format!("无法锁定配置文件 {e}")))?;
+    Ok(lock)
+}
+const MAX_CONFIG_BYTES: usize = 4 * 1024 * 1024;
+fn check_size(data: &[u8]) -> io::Result<()> {
+    if data.len() > MAX_CONFIG_BYTES {
+        return Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "配置超过 4 MiB，已保留原文件",
+        ));
+    }
+    Ok(())
+}
+fn read_bytes(path: &Path) -> io::Result<Vec<u8>> {
+    let mut data = Vec::new();
+    fs::File::open(path)?
+        .take(MAX_CONFIG_BYTES as u64 + 1)
+        .read_to_end(&mut data)?;
+    check_size(&data)?;
+    Ok(data)
+}
 fn read(path: &Path) -> io::Result<Config> {
-    decode(&fs::read(path)?)
+    decode(&read_bytes(path)?)
 }
 pub fn load(path: &Path) -> io::Result<(Config, bool)> {
     match read(path) {
@@ -268,7 +300,17 @@ pub fn load(path: &Path) -> io::Result<(Config, bool)> {
             let cfg = match read(&backup) {
                 Ok(c) => c,
                 Err(e) if e.kind() == io::ErrorKind::Unsupported => return Err(e),
-                Err(_) => Config::default(),
+                Err(e)
+                    if matches!(
+                        e.kind(),
+                        io::ErrorKind::NotFound
+                            | io::ErrorKind::InvalidData
+                            | io::ErrorKind::UnexpectedEof
+                    ) =>
+                {
+                    Config::default()
+                }
+                Err(e) => return Err(e),
             };
             fs::rename(
                 path,
@@ -295,10 +337,11 @@ fn replace(path: &Path, bytes: &[u8]) -> io::Result<()> {
 }
 pub fn save(path: &Path, cfg: &Config) -> io::Result<()> {
     let bytes = serde_json::to_vec_pretty(cfg)?;
+    check_size(&bytes)?;
     if let Some(dir) = path.parent() {
         fs::create_dir_all(dir)?;
     }
-    match fs::read(path) {
+    match read_bytes(path) {
         Ok(old) => {
             decode(&old)?;
             if old == bytes {
@@ -322,6 +365,20 @@ mod tests {
         assert_eq!(c.version, 1);
         assert!(c.widgets[0].show_extensions);
         assert!(decode(br#"{"version":2}"#).is_err());
+    }
+    #[test]
+    fn shared_layout_lock_and_size_limit() {
+        let dir = std::env::temp_dir().join(format!("tiles-lock-{}", stamp()));
+        let path = dir.join("config.json");
+        let guard = lock(&path).unwrap();
+        assert!(lock(&path).is_err());
+        drop(guard);
+        drop(lock(&path).unwrap());
+        fs::write(&path, vec![b' '; MAX_CONFIG_BYTES + 1]).unwrap();
+        assert!(load(&path).is_err());
+        assert!(save(&path, &Config::default()).is_err());
+        assert!(path.exists());
+        fs::remove_dir_all(dir).unwrap();
     }
     #[test]
     fn recovery() {

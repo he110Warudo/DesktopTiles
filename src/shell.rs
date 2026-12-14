@@ -165,6 +165,9 @@ pub fn clipboard(h: HWND, paths: &[PathBuf], cut: bool) -> Result<()> {
     invoke(h, &menu, if cut { s!("cut") } else { s!("copy") })
 }
 pub fn paste(h: HWND, path: &Path) -> Result<()> {
+    if !crate::filesystem::local(path) {
+        return Err(E_ACCESSDENIED.into());
+    }
     // SAFETY: obtain the actual directory background verb handler in this apartment.
     let menu: IContextMenu = unsafe { folder(path)?.CreateViewObject(h)? };
     invoke(h, &menu, s!("paste"))
@@ -240,6 +243,12 @@ pub fn forward(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> Option<LRESULT> {
     }
 }
 pub fn context(h: HWND, paths: &[PathBuf], pos: POINT) -> Result<()> {
+    let first = paths.first().ok_or(E_INVALIDARG)?;
+    check_parent(first)?;
+    let expected = paths
+        .iter()
+        .map(|p| identity(p))
+        .collect::<Result<Vec<_>>>()?;
     let menu: IContextMenu = Selected::new(paths)?.object(h)?;
     let popup = Popup::new()?;
     // SAFETY: reserved ID range is disjoint from custom commands.
@@ -252,6 +261,13 @@ pub fn context(h: HWND, paths: &[PathBuf], pos: POINT) -> Result<()> {
     let old = ACTIVE.replace(Some((h, menu.clone())));
     let id = popup.show(h, pos);
     ACTIVE.set(old);
+    if id == 0 {
+        return Ok(());
+    }
+    check_parent(first)?;
+    for (path, id) in paths.iter().zip(expected) {
+        id.check(path)?;
+    }
     match id {
         0x7000 => reveal(paths),
         1..=0x6fff => {
@@ -267,7 +283,7 @@ pub fn context(h: HWND, paths: &[PathBuf], pos: POINT) -> Result<()> {
                 )
             }
             .is_ok();
-            if known && verb.starts_with(b"delete\0") {
+            if known && verb[..7].eq_ignore_ascii_case(b"delete\0") {
                 recycle(h, paths)
             } else {
                 invoke(h, &menu, PCSTR((id - 1) as _))
@@ -289,8 +305,98 @@ fn operation(h: HWND, delete: bool) -> Result<IFileOperation> {
         Ok(op)
     }
 }
-pub fn rename(h: HWND, path: &Path, name: &str) -> Result<()> {
-    if name.trim().is_empty()
+fn perform(op: &IFileOperation) -> Result<()> {
+    // SAFETY: caller owns this operation on the current STA. A successful
+    // HRESULT can still indicate a cancelled or partially completed batch.
+    unsafe {
+        op.PerformOperations()?;
+        if op.GetAnyOperationsAborted()?.as_bool() {
+            return Err(Error::new(
+                ERROR_CANCELLED.to_hresult(),
+                "操作已取消或未全部完成",
+            ));
+        }
+    }
+    Ok(())
+}
+// Compare identities on both sides of modal UI. Do not hold N open handles
+// across user input. This detects replacement, not a lock on Shell dispatch.
+#[derive(Eq, PartialEq)]
+pub struct Identity(u64, [u8; 16]);
+
+pub fn identity(path: &Path) -> Result<Identity> {
+    use std::os::windows::{fs::OpenOptionsExt, io::AsRawHandle};
+    use windows::Win32::Storage::FileSystem::*;
+    let leaf = path.file_name().ok_or(E_INVALIDARG)?;
+    if matches!(leaf.as_encoded_bytes().last(), Some(b'.' | b' ')) {
+        return Err(Error::new(
+            E_INVALIDARG,
+            "文件名末尾有点或空格，请在资源管理器中操作",
+        ));
+    }
+    let file = std::fs::OpenOptions::new()
+        .access_mode(0)
+        .custom_flags((FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS).0)
+        .open(path)
+        .map_err(|e| Error::new(E_ACCESSDENIED, format!("无法核对文件身份：{e}")))?;
+    let mut info = FILE_ID_INFO::default();
+    // SAFETY: the File owns the handle for this synchronous metadata query.
+    // FileIdInfo writes exactly the aligned FILE_ID_INFO local, no payload I/O.
+    unsafe {
+        GetFileInformationByHandleEx(
+            HANDLE(file.as_raw_handle()),
+            FileIdInfo,
+            (&raw mut info).cast(),
+            size_of::<FILE_ID_INFO>() as u32,
+        )?;
+    }
+    if info.FileId.Identifier == [0; 16] {
+        return Err(Error::new(
+            E_FAIL,
+            "无法取得可靠的文件标识，请在资源管理器中操作",
+        ));
+    }
+    Ok(Identity(info.VolumeSerialNumber, info.FileId.Identifier))
+}
+impl Identity {
+    fn check(&self, path: &Path) -> Result<()> {
+        if *self != identity(path)? {
+            return Err(Error::new(
+                E_FAIL,
+                "确认期间目标已被替换，操作已停止。请刷新后重新选择。",
+            ));
+        }
+        Ok(())
+    }
+}
+fn check_parent(path: &Path) -> Result<()> {
+    if !path.parent().is_some_and(crate::filesystem::local) {
+        return Err(Error::new(
+            E_ACCESSDENIED,
+            "目录已更改或不可用，请刷新后重新选择",
+        ));
+    }
+    Ok(())
+}
+pub fn rename(h: HWND, path: &Path, name: &str, expected: &Identity) -> Result<()> {
+    let base = name
+        .split('.')
+        .next()
+        .unwrap_or_default()
+        .trim_end()
+        .to_ascii_uppercase();
+    if matches!(
+        base.as_str(),
+        "AUX" | "PRN" | "NUL" | "CON" | "CONIN$" | "CONOUT$"
+    ) || ["COM", "LPT"].iter().any(|p| {
+        base.strip_prefix(p).is_some_and(|n| {
+            matches!(
+                n,
+                "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "¹" | "²" | "³"
+            )
+        })
+    }) || name.chars().any(char::is_control)
+        || name.trim().is_empty()
         || name.ends_with(['.', ' '])
         || name.contains(['\\', '/', ':', '*', '?', '"', '<', '>', '|', '\0'])
     {
@@ -300,17 +406,31 @@ pub fn rename(h: HWND, path: &Path, name: &str) -> Result<()> {
         crate::log("rename unchanged");
         return Ok(());
     }
+    check_parent(path)?;
+    expected.check(path)?;
+    match std::fs::symlink_metadata(path.with_file_name(name)) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        _ => {
+            return Err(Error::new(
+                ERROR_ALREADY_EXISTS.to_hresult(),
+                "目标已存在或无法核对",
+            ));
+        }
+    }
     let op = operation(h, false)?;
     let source = item(path)?;
     let name = wide(name);
     // SAFETY: the target is one shell item and a leaf name. Shell owns collision UI.
     unsafe {
         op.RenameItem(&source, PCWSTR(name.as_ptr()), None)?;
-        op.PerformOperations()
+        perform(&op)
     }
 }
 pub fn recycle(h: HWND, paths: &[PathBuf]) -> Result<()> {
-    let selected = Selected::new(paths)?;
+    let expected = paths
+        .iter()
+        .map(|p| identity(p))
+        .collect::<Result<Vec<_>>>()?;
     let names = paths
         .iter()
         .take(4)
@@ -322,7 +442,7 @@ pub fn recycle(h: HWND, paths: &[PathBuf]) -> Result<()> {
         "将选中的 {} 项移到回收站？\n\n{names}{more}\n\n如果 Windows 无法回收，请取消操作。",
         paths.len()
     ));
-    // SAFETY: owned PIDLs outlive the shell array creation. No permanent-delete fallback.
+    // SAFETY: synchronous UI uses a live question buffer and static title.
     unsafe {
         if MessageBoxW(
             Some(h),
@@ -333,11 +453,19 @@ pub fn recycle(h: HWND, paths: &[PathBuf]) -> Result<()> {
         {
             return Ok(());
         }
+    }
+    check_parent(paths.first().ok_or(E_INVALIDARG)?)?;
+    for (path, id) in paths.iter().zip(expected) {
+        id.check(path)?;
+    }
+    let selected = Selected::new(paths)?;
+    // SAFETY: the owned PIDLs remain live until the array has copied them.
+    unsafe {
         let ids: Vec<_> = selected.ids.iter().map(|p| p.0.cast_const()).collect();
         let array = SHCreateShellItemArrayFromIDLists(&ids)?;
         let op = operation(h, true)?;
         op.DeleteItems(&array)?;
-        op.PerformOperations()
+        perform(&op)
     }
 }
 
@@ -346,6 +474,26 @@ mod tests {
     use super::*;
     use std::fs;
     use windows::Win32::System::SystemServices::{MK_CONTROL, MK_LBUTTON, MK_SHIFT};
+
+    #[test]
+    fn replacement_during_confirmation_is_rejected() -> Result<()> {
+        let root = std::env::temp_dir().join(format!("tiles-identity-{}", std::process::id()));
+        fs::create_dir(&root).unwrap();
+        let path = root.join("同名.txt");
+        fs::write(&path, "original").unwrap();
+        let expected = identity(&path)?;
+        expected.check(&path)?;
+        fs::write(root.join("keep.txt"), "keep").unwrap();
+        assert!(rename(HWND::default(), &path, "keep.txt", &expected).is_err());
+        assert_eq!(fs::read(root.join("keep.txt")).unwrap(), b"keep");
+        fs::rename(&path, root.join("original.txt")).unwrap();
+        fs::write(&path, "replacement").unwrap();
+        assert!(expected.check(&path).is_err());
+        assert!(rename(HWND::default(), &path, "new.txt", &expected).is_err());
+        assert_eq!(fs::read(&path).unwrap(), b"replacement");
+        fs::remove_dir_all(root).unwrap();
+        Ok(())
+    }
 
     #[test]
     fn shell_selection_and_drag_negotiation() -> Result<()> {

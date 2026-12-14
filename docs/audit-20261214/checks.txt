@@ -1,0 +1,134 @@
+desktop-host
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.06s
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.14s
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.15s
+     Running unittests src\lib.rs (target\debug\deps\desktop_host-44846d34f746a910.exe)
+
+running 10 tests
+test cache::tests::lru ... ok
+DesktopTiles paint: HRESULT(0x8899000C)
+DesktopTiles paint: HRESULT(0x8899000C)
+DesktopTiles paint: HRESULT(0x80004005)
+test frame::tests::target_loss_is_local_and_retries_once_per_outage ... ok
+test host::tests::bottom_strategy_skips_explorer_discovery ... ok
+test host::tests::embedded_child_is_lost_with_test_parent ... ok
+test host::tests::group_keeps_one_hook_and_can_reveal_a_peer_without_crossing_an_app ... ok
+test host::tests::independent_card_survives_host_loss_and_reacquires_replacement ... ok
+test host::tests::missing_shell_recovery_is_bounded_and_rearmed_by_notification ... ok
+test renderer::tests::alpha_clip_and_recovery ... ok
+test renderer::tests::persistent_target_loss_is_bounded ... ok
+test renderer::tests::restore_recreates_entire_surface_after_hide ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+
+     Running unittests src\main.rs (target\debug\deps\DesktopHostProbe-c0f0350104ffe997.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src\render_probe\main.rs (target\debug\deps\DesktopRenderProbe-7406a0afbbb0b9f7.exe)
+
+running 1 test
+test layout::tests::dpi_geometry_and_hit_testing_agree ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src\portal\main.rs (target\debug\deps\DesktopTiles-15096c73bcf0b6ea.exe)
+
+running 38 tests
+test config::tests::migration ... ok
+test config::tests::oversized_config_is_never_moved_or_overwritten ... ok
+test config::tests::recovery ... ok
+test display::arrange_respects_obstacles_and_full_screen ... ok
+test display::negative_origin_and_removed_display ... ok
+test display::reconnect_by_interface_after_renumber_and_scale ... ok
+test display::snap_relative_to_negative_work_area ... ok
+test index::tests::burst_keeps_last_action_and_bounded_deadline ... ok
+test index::tests::nonlocal_and_device_paths_are_not_enumerated ... ok
+test index::tests::real_directory_and_cancellation ... ok
+test index::tests::unique_name_limit ... ok
+test jobs::tests::disconnected_queue_rejects_repeated_submissions ... ok
+test jobs::tests::open_worker_is_lazy_and_shared ... ok
+test layout::tests::list_fold_lock_and_controls ... ok
+test layout::tests::only_visible_slots_at_every_dpi ... ok
+test layout::tests::shrinking_restores_the_last_selected_item ... ok
+test manager::tests::place_inside_work_area_without_covering_first ... ok
+test model::tests::placeholders_do_not_use_per_file_icons ... ok
+test model::tests::sorts_preserve_real_identity_and_folder_priority ... ok
+test search::tests::search_shares_items_and_preserves_size_order ... ok
+test settings::isolated_run_value_roundtrip ... ok
+test stale_frame_blocks_file_actions_but_allows_repaint ... ok
+test storage::burst_flush_and_lock ... ok
+test transfer::lifecycle::icon_decoder_balances_mta_on_worker_exit ... ok
+test transfer::lifecycle::revoke_before_window_destruction_and_uninitialize_sta ... ok
+test transfer::tests::local_shell_drop_and_rename ... ok
+test transfer::tests::paste_rejects_replaced_directory_before_accessing_clipboard ... ok
+test transfer::tests::replacement_during_confirmation_is_rejected ... ok
+test transfer::tests::shell_selection_and_drag_negotiation ... ok
+test watch::tests::actual_overflow_reconciles_and_rearms ... ok
+test watch::tests::freed_watch_slot_promotes_manual_source_and_catches_up ... ok
+test watch::tests::large_burst_matches_all_names_on_disk ... ok
+test watch::tests::manual_fallback_does_not_poll ... ok
+test watch::tests::missing_ancestor_recovers_in_stages_and_idle_wait_does_not_wake ... ok
+test watch::tests::modify_rename_move_recover_and_delete ... ok
+test watch::tests::rapid_cancellation_drains_pending_reads ... ok
+test watch::tests::shared_source_independent_sort_and_unsubscribe ... ok
+test watch_io::tests::rename_records_and_malformed_packets ... ok
+
+test result: ok. 38 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 5.06s
+
+   Doc-tests desktop_host
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+    Finished `release` profile [optimized] target(s) in 0.07s
+warning: nothing to print.
+
+To find dependencies that require specific target platforms, try to use option `--target all` first, and then narrow your search scope accordingly.
+.
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.08s
+    Checking windows v0.101.0
+    Checking desktop-tiles v0.1.0 (<repo>)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 18.28s
+   Compiling windows-core v0.101.0
+   Compiling windows-time v0.101.0
+   Compiling windows-numerics v0.101.0
+   Compiling windows-future v0.101.0
+   Compiling windows-collections v0.101.0
+   Compiling windows-reference v0.101.0
+   Compiling windows v0.101.0
+   Compiling desktop-tiles v0.1.0 (<repo>)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 25.15s
+     Running unittests src\main.rs (target\debug\deps\DesktopTiles-61073689229a8709.exe)
+
+running 12 tests
+test config::tests::migration ... ok
+test config::tests::recovery ... ok
+test config::tests::shared_layout_lock_and_size_limit ... ok
+test filesystem::tests::live_directory_changes_and_recovery ... ok
+test filesystem::tests::merge_and_overflow ... ok
+test model::tests::dpi_and_restore ... ok
+test model::tests::lru ... ok
+test model::tests::selection ... ok
+test model::tests::sort_and_filter ... ok
+test model::tests::virtual_scroll ... ok
+test shell::tests::replacement_during_confirmation_is_rejected ... ok
+test shell::tests::shell_selection_and_drag_negotiation ... ok
+
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.13s
+
+   Compiling windows-core v0.101.0
+   Compiling windows-time v0.101.0
+   Compiling windows-numerics v0.101.0
+   Compiling windows-collections v0.101.0
+   Compiling windows-future v0.101.0
+   Compiling windows-reference v0.101.0
+   Compiling windows v0.101.0
+   Compiling desktop-tiles v0.1.0 (<repo>)
+    Finished `release` profile [optimized] target(s) in 37.06s
+warning: nothing to print.
+
+To find dependencies that require specific target platforms, try to use option `--target all` first, and then narrow your search scope accordingly.

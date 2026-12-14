@@ -1,6 +1,8 @@
 //! Real HWND experiments on this test thread. The mock host is never Explorer.
 use super::*;
 use crate::Window;
+// Hidden top-level fixtures share a desktop Z-order even across test threads.
+static Z_ORDER: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 fn fixture() -> Result<Window> {
     // SAFETY: Windows owns the STATIC class. Hidden independent popup, owned by this test.
@@ -28,6 +30,7 @@ fn immediately_above(h: HWND, anchor: HWND) -> bool {
 
 #[test]
 fn independent_card_survives_host_loss_and_reacquires_replacement() -> Result<()> {
+    let _serial = Z_ORDER.lock().unwrap_or_else(|e| e.into_inner());
     let card = fixture()?;
     let host = DesktopHost::attach(card.0, Strategy::Anchor)?;
     let original = fixture()?;
@@ -50,6 +53,7 @@ fn independent_card_survives_host_loss_and_reacquires_replacement() -> Result<()
 
 #[test]
 fn missing_shell_recovery_is_bounded_and_rearmed_by_notification() -> Result<()> {
+    let _serial = Z_ORDER.lock().unwrap_or_else(|e| e.into_inner());
     let card = fixture()?;
     let host = DesktopHost::attach(card.0, Strategy::Anchor)?;
     for expected in [1, 2, 3, 0] {
@@ -64,6 +68,7 @@ fn missing_shell_recovery_is_bounded_and_rearmed_by_notification() -> Result<()>
 
 #[test]
 fn bottom_strategy_skips_explorer_discovery() -> Result<()> {
+    let _serial = Z_ORDER.lock().unwrap_or_else(|e| e.into_inner());
     let card = fixture()?;
     let host = DesktopHost::attach(card.0, Strategy::Bottom)?;
     host.reconcile(|| panic!("bottom placement queried the shell"))?;
@@ -73,6 +78,7 @@ fn bottom_strategy_skips_explorer_discovery() -> Result<()> {
 
 #[test]
 fn embedded_child_is_lost_with_test_parent() -> Result<()> {
+    let _serial = Z_ORDER.lock().unwrap_or_else(|e| e.into_inner());
     let parent = fixture()?;
     let temporary = fixture()?;
     // SAFETY: both parent handles belong to this test thread. The child is owned by its
@@ -104,6 +110,7 @@ fn embedded_child_is_lost_with_test_parent() -> Result<()> {
 
 #[test]
 fn group_keeps_one_hook_and_can_reveal_a_peer_without_crossing_an_app() -> Result<()> {
+    let _serial = Z_ORDER.lock().unwrap_or_else(|e| e.into_inner());
     let anchor = fixture()?;
     let app = fixture()?;
     let a = fixture()?;

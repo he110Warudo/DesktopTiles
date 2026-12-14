@@ -155,7 +155,12 @@ pub fn clipboard(h: HWND, paths: &[PathBuf], cut: bool) -> Result<()> {
     let menu: IContextMenu = Selected::new(paths)?.object(h)?;
     invoke(h, &menu, if cut { s!("cut") } else { s!("copy") })
 }
-pub fn paste(h: HWND, path: &Path) -> Result<()> {
+pub fn directory_identity(path: &Path) -> Result<Identity> {
+    crate::shell::validate_directory(path).map_err(|_| Error::from(E_ACCESSDENIED))?;
+    file_id(path)
+}
+pub fn paste(h: HWND, path: &Path, expected: &Identity) -> Result<()> {
+    expected.check_directory(path)?;
     // SAFETY: obtain the actual directory background verb handler in this apartment.
     let menu: IContextMenu = unsafe { folder(path)?.CreateViewObject(h)? };
     let popup = Popup::new()?;
@@ -164,6 +169,7 @@ pub fn paste(h: HWND, path: &Path) -> Result<()> {
         menu.QueryContextMenu(popup.0, 0, 1, 0x6fff, CMF_NORMAL)
             .ok()?;
     }
+    expected.check_directory(path)?;
     invoke(h, &menu, s!("paste"))
 }
 pub struct Popup(pub HMENU);
@@ -334,8 +340,6 @@ fn perform(op: &IFileOperation) -> Result<()> {
 pub struct Identity(u64, [u8; 16]);
 
 pub fn identity(path: &Path) -> Result<Identity> {
-    use std::os::windows::{fs::OpenOptionsExt, io::AsRawHandle};
-    use windows::Win32::Storage::FileSystem::*;
     let leaf = path.file_name().ok_or(E_INVALIDARG)?;
     if matches!(leaf.as_encoded_bytes().last(), Some(b'.' | b' ')) {
         return Err(Error::new(
@@ -343,6 +347,11 @@ pub fn identity(path: &Path) -> Result<Identity> {
             "文件名末尾有点或空格，请在资源管理器中操作",
         ));
     }
+    file_id(path)
+}
+fn file_id(path: &Path) -> Result<Identity> {
+    use std::os::windows::{fs::OpenOptionsExt, io::AsRawHandle};
+    use windows::Win32::Storage::FileSystem::*;
     let file = std::fs::OpenOptions::new()
         .access_mode(0)
         .custom_flags((FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS).0)
@@ -368,6 +377,12 @@ pub fn identity(path: &Path) -> Result<Identity> {
     Ok(Identity(info.VolumeSerialNumber, info.FileId.Identifier))
 }
 impl Identity {
+    fn check_directory(&self, path: &Path) -> Result<()> {
+        if *self != directory_identity(path)? {
+            return Err(Error::new(E_FAIL, "粘贴目标已被替换，请重新选择文件夹"));
+        }
+        Ok(())
+    }
     fn check(&self, path: &Path) -> Result<()> {
         if *self != identity(path)? {
             return Err(Error::new(
@@ -487,6 +502,21 @@ mod tests {
     use super::*;
     use std::fs;
     use windows::Win32::System::SystemServices::{MK_CONTROL, MK_LBUTTON, MK_SHIFT};
+
+    #[test]
+    fn paste_rejects_replaced_directory_before_accessing_clipboard() -> Result<()> {
+        let root = std::env::temp_dir().join(format!("tiles-paste-{}", std::process::id()));
+        fs::create_dir(&root).unwrap();
+        let dst = root.join("目标");
+        fs::create_dir(&dst).unwrap();
+        let id = directory_identity(&dst)?;
+        id.check_directory(&dst)?;
+        fs::rename(&dst, root.join("old")).unwrap();
+        fs::create_dir(&dst).unwrap();
+        assert!(id.check_directory(&dst).is_err());
+        fs::remove_dir_all(root).unwrap();
+        Ok(())
+    }
 
     #[test]
     fn replacement_during_confirmation_is_rejected() -> Result<()> {

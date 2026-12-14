@@ -218,30 +218,32 @@ fn template(title: &str) -> Vec<u32> {
         .map(|p| p[0] as u32 | ((p[1] as u32) << 16))
         .collect()
 }
-struct Input {
-    initial: Vec<u16>,
-    result: Option<String>,
+thread_local! {
+    static INITIAL: std::cell::Cell<Vec<u16>> = const { std::cell::Cell::new(Vec::new()) };
+    static ANSWER: std::cell::Cell<Option<String>> = const { std::cell::Cell::new(None) };
 }
-unsafe extern "system" fn dialog(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> isize {
-    // SAFETY: the modal caller keeps Input alive. Only WM_INITDIALOG stores its pointer;
-    // the dialog has a private GWLP_USERDATA and cannot outlive the modal call.
+unsafe extern "system" fn dialog(h: HWND, msg: u32, w: WPARAM, _: LPARAM) -> isize {
+    // SAFETY: modal dialog on this UI thread. User32 copies the initial
+    // text synchronously. Never interpret a message parameter as a Rust pointer.
     std::panic::catch_unwind(|| unsafe {
         match msg {
             WM_INITDIALOG => {
-                SetWindowLongPtrW(h, GWLP_USERDATA, l.0);
-                let ptr = (*(l.0 as *const Input)).initial.as_ptr();
-                let _ = SetDlgItemTextW(h, 100, PCWSTR(ptr));
+                let initial = INITIAL.take();
+                if initial.is_empty() {
+                    return 0;
+                }
+                if SetDlgItemTextW(h, 100, PCWSTR(initial.as_ptr())).is_err() {
+                    let _ = EndDialog(h, -1);
+                    return 0;
+                }
                 SendDlgItemMessageW(h, 100, EM_SETSEL, WPARAM(0), LPARAM(-1));
                 1
             }
             WM_COMMAND if matches!(w.0 & 0xffff, 1 | 2) => {
                 if w.0 & 0xffff == 1 {
-                    let state = GetWindowLongPtrW(h, GWLP_USERDATA) as *mut Input;
                     let mut buf = [0; 1024];
                     let len = GetDlgItemTextW(h, 100, &mut buf);
-                    if !state.is_null() {
-                        (*state).result = Some(String::from_utf16_lossy(&buf[..len as usize]));
-                    }
+                    ANSWER.set(Some(String::from_utf16_lossy(&buf[..len as usize])));
                 }
                 let _ = EndDialog(h, 1);
                 1
@@ -253,27 +255,21 @@ unsafe extern "system" fn dialog(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> isi
 }
 pub fn prompt(h: HWND, title: &str, value: &str) -> Result<Option<String>> {
     let t = template(title);
-    let mut state = Input {
-        initial: wide(value),
-        result: None,
-    };
-    // SAFETY: template is DWORD aligned, state and template live until DialogBox returns.
+    // Save outer state across nested modal loops.
+    let initial = INITIAL.replace(wide(value));
+    let previous = ANSWER.take();
+    // SAFETY: DWORD-aligned template lives until the modal call returns.
     let r = unsafe {
-        DialogBoxIndirectParamW(
-            None,
-            t.as_ptr().cast(),
-            Some(h),
-            Some(dialog),
-            LPARAM((&raw mut state) as isize),
-        )
+        DialogBoxIndirectParamW(None, t.as_ptr().cast(), Some(h), Some(dialog), LPARAM(0))
     };
+    let answer = ANSWER.replace(previous);
+    INITIAL.set(initial);
     if r == -1 {
         Err(Error::from_thread())
     } else {
-        Ok(state.result)
+        Ok(answer)
     }
 }
-
 pub struct Tooltip {
     h: HWND,
     // Comctl32 can retain the address for the life of the tool.

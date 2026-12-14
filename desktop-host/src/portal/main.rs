@@ -331,6 +331,10 @@ impl App {
         Ok(())
     }
     fn refresh_drop(&self) {
+        if self.frame.lost_target() {
+            drop(self.target.take());
+            return;
+        }
         let path = {
             let state = self.state.borrow();
             state.listing.as_ref().and_then(|_| state.path.clone())
@@ -404,11 +408,11 @@ impl App {
                     transfer::context(self.h, &[path], screen)
                 }
             } else {
+                let destination = transfer::directory_identity(&dir)?;
                 let popup = transfer::Popup::new()?;
                 popup.add(1, "粘贴到此文件夹", false)?;
                 if popup.show(self.h, screen) == 1 {
-                    shell::validate_directory(&dir).map_err(|_| Error::from(E_ACCESSDENIED))?;
-                    transfer::paste(self.h, &dir)?;
+                    transfer::paste(self.h, &dir, &destination)?;
                 }
                 Ok(())
             }
@@ -654,6 +658,12 @@ fn handle(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> Result<Option<LRESULT>> {
     {
         return Ok(Some(LRESULT(0)));
     }
+    // Do not act on a stale file grid while the layered window still
+    // displays the last successfully presented bitmap.
+    if a.frame.lost_target() && uses_file_grid(m) {
+        a.frame.invalidate(None)?;
+        return Ok(Some(LRESULT(0)));
+    }
     let p = point(l);
     match m {
         WM_SYSCOMMAND
@@ -755,9 +765,23 @@ fn handle(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> Result<Option<LRESULT>> {
         }
         WM_PAINT => {
             let dpi = a.grid().dpi;
+            let was_lost = a.frame.lost_target();
             a.frame.paint(&a.graphics, dpi, |c| {
                 card::draw(c, &a.graphics, &mut a.state.borrow_mut())
             })?;
+            if was_lost != a.frame.lost_target() {
+                a.refresh_drop();
+            }
+            if a.frame.lost_target() {
+                a.pressed.set(None);
+                a.drag.set(None);
+                // SAFETY: release only capture owned by this card, without a state borrow.
+                unsafe {
+                    if GetCapture() == h {
+                        ReleaseCapture()?;
+                    }
+                }
+            }
         }
         WM_SIZE => {
             let previous = a.minimized.replace(w.0 == SIZE_MINIMIZED as usize);
@@ -859,7 +883,23 @@ unsafe extern "system" fn procedure(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LR
         }
     }
 }
-fn run(paths: Vec<PathBuf>, diagnostics: bool, portable: bool) -> Result<()> {
+fn uses_file_grid(m: u32) -> bool {
+    matches!(
+        m,
+        WM_LBUTTONDOWN | WM_LBUTTONUP | WM_LBUTTONDBLCLK | WM_RBUTTONUP
+    )
+}
+
+#[test]
+fn stale_frame_blocks_file_actions_but_allows_repaint() {
+    for m in [WM_LBUTTONDOWN, WM_LBUTTONUP, WM_LBUTTONDBLCLK, WM_RBUTTONUP] {
+        assert!(uses_file_grid(m));
+    }
+    assert!(!uses_file_grid(WM_PAINT));
+    assert!(!uses_file_grid(WM_CLOSE));
+}
+
+fn run(paths: Vec<PathBuf>, diagnostics: bool, portable: bool, empty: bool) -> Result<()> {
     // SAFETY: set awareness before the first HWND and before initializing Shell.
     unsafe {
         SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2)
@@ -893,7 +933,7 @@ fn run(paths: Vec<PathBuf>, diagnostics: bool, portable: bool) -> Result<()> {
             }
         }
     }
-    if paths.is_empty() && owner.count() == 0 {
+    if paths.is_empty() && owner.count() == 0 && !empty {
         owner.add(None)?
     }
     for path in paths {
@@ -930,7 +970,12 @@ fn main() {
             paths.push(PathBuf::from(arg))
         }
     }
-    if let Err(e) = run(paths, diagnostics, portable) {
+    // Isolated tray-only baseline. Never read or overwrite a saved layout in this mode.
+    let empty = diagnostics && !portable && paths.len() == 1 && paths[0].as_os_str() == "--empty";
+    if empty {
+        paths.clear();
+    }
+    if let Err(e) = run(paths, diagnostics, portable, empty) {
         if !diagnostics {
             let msg: Vec<u16> = format!("DesktopTiles 未能运行\n{e}\0")
                 .encode_utf16()

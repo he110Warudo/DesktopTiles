@@ -1,0 +1,30 @@
+{
+  "SHA256": "A379809ABF7FDBF5B9FC6B221CEF7843E17EBD2ED154611614E092BEB51D155E",
+  "Seconds": 45.0088825,
+  "Before": {
+    "Gdi": 3,
+    "User": 5,
+    "Handles": 167,
+    "Threads": 6,
+    "WorkingSet": 13725696,
+    "PrivateBytes": 2273280,
+    "CpuMs": 15.625
+  },
+  "After": {
+    "Gdi": 3,
+    "User": 5,
+    "Handles": 167,
+    "Threads": 3,
+    "WorkingSet": 13672448,
+    "PrivateBytes": 2174976,
+    "CpuMs": 15.625
+  },
+  "PrivateWorkingSet": 1564672,
+  "Commit": 2174976,
+  "CpuDeltaMs": 0.0,
+  "Checks": [
+    "Owned controller",
+    "Owned controller",
+    "Clean exit"
+  ]
+}

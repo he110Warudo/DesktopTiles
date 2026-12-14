@@ -237,3 +237,28 @@ fn manual_fallback_does_not_poll() {
     assert!(sub.refresh());
     assert_eq!(next(&sub).listing.unwrap().items.len(), 1);
 }
+
+#[test]
+fn freed_watch_slot_promotes_manual_source_and_catches_up() {
+    let fixture = Fixture::new();
+    let paths: Vec<_> = (0..=MAX_WATCHED)
+        .map(|i| fixture.child(&i.to_string()))
+        .collect();
+    let service = Directories::start().unwrap();
+    let mut live = Vec::new();
+    for path in &paths[..MAX_WATCHED] {
+        let sub = attach(&service, path);
+        list(&sub);
+        live.push(sub);
+    }
+    let path = &paths[MAX_WATCHED];
+    let waiting = attach(&service, path);
+    assert!(!next(&waiting).stats.live);
+    fs::write(path.join("before.txt"), "a").unwrap();
+    drop(live.pop());
+    assert_eq!(list(&waiting).0.items.len(), 1);
+    fs::write(path.join("after.txt"), "b").unwrap();
+    let (items, stats) = list(&waiting);
+    assert_eq!(items.items.len(), 2);
+    assert_eq!(stats.scans, 2);
+}

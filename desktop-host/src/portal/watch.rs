@@ -409,6 +409,8 @@ impl Source {
     }
 }
 
+const MAX_WATCHED: usize = 31;
+
 struct Service {
     wakeups: Arc<AtomicU64>,
     sources: Vec<Source>,
@@ -432,7 +434,7 @@ impl Service {
         }
         // WaitForMultipleObjects accepts 64 handles. Reserve two per source and
         // one for commands. Beyond that budget, still provide manual refresh.
-        let watching = self.sources.iter().filter(|s| s.capacity != 0).count() < 31;
+        let watching = self.sources.iter().filter(|s| s.capacity != 0).count() < MAX_WATCHED;
         let mut source = Source {
             path,
             key: canonical,
@@ -454,10 +456,25 @@ impl Service {
         match c {
             Command::Bind(id, path, client) => self.bind(id, path, client),
             Command::Remove(id) => {
+                let mut released = false;
                 self.sources.retain_mut(|s| {
                     s.clients.remove(&id);
-                    !s.clients.is_empty()
+                    let keep = !s.clients.is_empty();
+                    released |= !keep && s.capacity != 0;
+                    keep
                 });
+                // An unsubscribe frees at most one pair of wait handles.
+                // Re-arm before scanning to cover edits made in manual mode.
+                if released
+                    && let Some(waiting) = self
+                        .sources
+                        .iter_mut()
+                        .filter(|s| s.capacity == 0 && !cancelled(&self.stop, &s.clients))
+                        .min_by_key(|s| s.clients.keys().min().copied())
+                {
+                    waiting.capacity = self.capacity;
+                    waiting.reconnect();
+                }
             }
             Command::Filter(id, revision, text) => {
                 for s in &mut self.sources {

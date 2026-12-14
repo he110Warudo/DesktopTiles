@@ -547,9 +547,10 @@ fn action(h: HWND, act: Action) -> Result<()> {
                 Action::Copy(cut) => shell::clipboard(h, &paths, cut)?,
                 Action::Delete => shell::recycle(h, &paths)?,
                 Action::Rename if paths.len() == 1 => {
+                    let expected = shell::identity(first)?;
                     if let Some(name) = ui::prompt(h, "重命名（包括扩展名）", &folder_name(first))?
                     {
-                        shell::rename(h, first, &name)?
+                        shell::rename(h, first, &name, &expected)?
                     }
                 }
                 Action::Reveal => shell::reveal(&paths)?,
@@ -802,7 +803,10 @@ pub fn run() -> std::result::Result<(), Box<dyn std::error::Error>> {
             .join("DesktopTiles")
             .join("config.json")
     };
-    let first = !path.exists();
+    // Both binaries can access the same v1 layout. Hold the publisher's lock
+    // through recovery and final flush, including in portable mode.
+    let _layout_lock = config::lock(&path)?;
+    let first = !path.try_exists()?;
     let (cfg, recovered) = config::load(&path)?;
     if recovered {
         platform::alert(
@@ -823,7 +827,11 @@ pub fn run() -> std::result::Result<(), Box<dyn std::error::Error>> {
         if RegisterClassW(&class) == 0 {
             return Err(Error::from_thread().into());
         }
-        RegisterWindowMessageW(w!("TaskbarCreated"))
+        let message = RegisterWindowMessageW(w!("TaskbarCreated"));
+        if message == 0 {
+            return Err(Error::from_thread().into());
+        }
+        message
     };
     let controller = new_window("DesktopTiles", Default::default(), false)?;
     let h = controller.0;
@@ -876,6 +884,8 @@ pub fn run() -> std::result::Result<(), Box<dyn std::error::Error>> {
     })();
     if result.is_ok() {
         save(true)
+    } else {
+        let _ = with(App::finish_save);
     }
     drop(STATE.take());
     crate::log("shutdown");

@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 use std::{
     collections::HashSet,
     fs,
-    io::{self, Write},
+    io::{self, Read, Write},
     path::{Path, PathBuf},
     time::{SystemTime, UNIX_EPOCH},
 };
@@ -260,8 +260,27 @@ fn decode(data: &[u8]) -> io::Result<Config> {
     }
     Ok(cfg)
 }
+// Oversized layouts must never enter corruption recovery or overwrite the original.
+const MAX_CONFIG_BYTES: usize = 4 * 1024 * 1024;
+fn check_size(bytes: &[u8]) -> io::Result<()> {
+    if bytes.len() > MAX_CONFIG_BYTES {
+        return Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "配置超过 4 MiB，已保留原文件",
+        ));
+    }
+    Ok(())
+}
+fn read_bytes(path: &Path) -> io::Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    fs::File::open(path)?
+        .take(MAX_CONFIG_BYTES as u64 + 1)
+        .read_to_end(&mut bytes)?;
+    check_size(&bytes)?;
+    Ok(bytes)
+}
 fn read(path: &Path) -> io::Result<Config> {
-    decode(&fs::read(path)?)
+    decode(&read_bytes(path)?)
 }
 pub fn load(path: &Path) -> io::Result<(Config, bool)> {
     match read(path) {
@@ -320,10 +339,11 @@ fn replace(path: &Path, bytes: &[u8]) -> io::Result<()> {
 }
 pub fn save(path: &Path, cfg: &Config) -> io::Result<()> {
     let bytes = serde_json::to_vec_pretty(cfg)?;
+    check_size(&bytes)?;
     if let Some(dir) = path.parent() {
         fs::create_dir_all(dir)?;
     }
-    match fs::read(path) {
+    match read_bytes(path) {
         Ok(old) => {
             decode(&old)?;
             if old == bytes {
@@ -348,6 +368,20 @@ mod tests {
         assert!(c.widgets[0].show_extensions);
         assert!(decode(br#"{"version":3}"#).is_err());
     }
+    #[test]
+    fn oversized_config_is_never_moved_or_overwritten() {
+        let dir = std::env::temp_dir().join(format!("tiles-big-{}", stamp()));
+        fs::create_dir(&dir).unwrap();
+        let path = dir.join("config.json");
+        let data = vec![b' '; MAX_CONFIG_BYTES + 1];
+        fs::write(&path, &data).unwrap();
+        assert!(matches!(load(&path), Err(e) if e.kind() == io::ErrorKind::Unsupported));
+        assert!(save(&path, &Config::default()).is_err());
+        assert_eq!(fs::read(&path).unwrap(), data);
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), 1);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
     #[test]
     fn recovery() {
         let dir = std::env::temp_dir().join(format!("tiles-test-{}", stamp()));

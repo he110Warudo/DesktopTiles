@@ -111,10 +111,12 @@ pub fn validate_directory(path: &Path) -> std::result::Result<(), Problem> {
         let Component::Normal(name) = segment else {
             return Err(Problem::Unsupported);
         };
-        if name
-            .as_encoded_bytes()
-            .iter()
-            .any(|b| matches!(*b, 0 | b':'))
+        // Rust and legacy Shell APIs can resolve trailing dots/spaces differently.
+        if matches!(name.as_encoded_bytes().last(), Some(b'.' | b' '))
+            || name
+                .as_encoded_bytes()
+                .iter()
+                .any(|b| matches!(*b, 0 | b':'))
         {
             return Err(Problem::Unsupported);
         }
@@ -130,6 +132,12 @@ pub fn validate_directory(path: &Path) -> std::result::Result<(), Problem> {
     Ok(())
 }
 pub fn open(path: &Path) -> Result<()> {
+    if path
+        .file_name()
+        .is_none_or(|n| matches!(n.as_encoded_bytes().last(), Some(b'.' | b' ')))
+    {
+        return Err(E_INVALIDARG.into());
+    }
     let _com = Apartment::start(COINIT_APARTMENTTHREADED)?;
     let parent = path.parent().ok_or(E_INVALIDARG)?;
     validate_directory(parent).map_err(|_| Error::from(E_ACCESSDENIED))?;

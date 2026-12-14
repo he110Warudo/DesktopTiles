@@ -10,6 +10,7 @@ pub struct Frame {
     hwnd: HWND,
     pub surface: RefCell<Surface>,
     pending: Cell<Option<RECT>>,
+    lost: Cell<bool>,
     pub invalidations: Cell<u64>,
     pub paints: Cell<u64>,
 }
@@ -53,6 +54,7 @@ impl Frame {
             hwnd,
             surface: RefCell::default(),
             pending: Cell::new(None),
+            lost: Cell::new(false),
             invalidations: Cell::new(0),
             paints: Cell::new(0),
         }
@@ -104,7 +106,7 @@ impl Frame {
                 return Ok(());
             }
         }
-        self.pending.set(Some(dirty));
+
         // SAFETY: User32 copies the optional client rectangle during this call.
         unsafe {
             InvalidateRect(
@@ -114,6 +116,7 @@ impl Frame {
             )
             .ok()?;
         }
+        self.pending.set(Some(dirty));
         self.invalidations.set(self.invalidations.get() + 1);
         Ok(())
     }
@@ -139,7 +142,34 @@ impl Frame {
         let Ok(mut surface) = self.surface.try_borrow_mut() else {
             return self.invalidate(Some(dirty));
         };
-        surface.paint(graphics, self.hwnd, size, dpi, dirty, scene)
+        let result = surface.paint(graphics, self.hwnd, size, dpi, dirty, scene);
+        drop(surface);
+        drop(_guard);
+        self.finish_draw(result, || self.invalidate(None))
+    }
+
+    pub fn lost_target(&self) -> bool {
+        self.lost.get()
+    }
+
+    fn finish_draw(&self, result: Result<()>, retry: impl FnOnce() -> Result<()>) -> Result<()> {
+        match result {
+            Ok(()) => {
+                self.lost.set(false);
+                Ok(())
+            }
+            Err(e) => {
+                // A failed present (e.g. transient size mismatch) also leaves stale pixels.
+                // Discard partial updates and retry once. Further retries need external damage.
+                self.surface.borrow_mut().release_canvas();
+                if !self.lost.replace(true) {
+                    use std::io::Write;
+                    let _ = writeln!(std::io::stderr(), "DesktopTiles paint: {:?}", e.code());
+                    retry()?;
+                }
+                Ok(())
+            }
+        }
     }
 
     /// Only call when the user has explicitly requested diagnostic output.
@@ -158,5 +188,42 @@ impl Frame {
             return Ok(LRESULT(0));
         }
         Ok(LRESULT(bytes.len() as isize))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn target_loss_is_local_and_retries_once_per_outage() -> Result<()> {
+        let frame = Frame::new(HWND::default());
+        let peer = Frame::new(HWND::default());
+        let retries = Cell::new(0);
+        let fail = || {
+            frame.finish_draw(Err(D2DERR_RECREATE_TARGET.into()), || {
+                retries.set(retries.get() + 1);
+                Ok(())
+            })
+        };
+        for _ in 0..10 {
+            fail()?;
+        }
+        assert!(frame.lost_target());
+        assert!(!peer.lost_target());
+        assert_eq!(retries.get(), 1);
+        frame.finish_draw(Ok(()), || panic!())?;
+        assert!(!frame.lost_target());
+        fail()?;
+        assert_eq!(retries.get(), 2);
+        frame.finish_draw(Err(E_FAIL.into()), || panic!())?;
+        frame.finish_draw(Ok(()), || panic!())?;
+        frame.finish_draw(Err(E_FAIL.into()), || {
+            retries.set(retries.get() + 1);
+            Ok(())
+        })?;
+        assert_eq!(retries.get(), 3);
+        assert!(frame.lost_target());
+        Ok(())
     }
 }

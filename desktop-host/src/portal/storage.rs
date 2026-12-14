@@ -2,13 +2,17 @@ use crate::config::{self, Config};
 use std::{
     fs, io,
     path::PathBuf,
-    sync::mpsc::{self, RecvTimeoutError, Sender},
+    sync::{
+        Arc, Mutex,
+        mpsc::{self, SyncSender, TrySendError},
+    },
     thread,
     time::Duration,
 };
 
 pub struct Storage {
-    tx: Sender<Config>,
+    tx: SyncSender<()>,
+    pending: Arc<Mutex<Option<Config>>>,
     worker: thread::JoinHandle<io::Result<()>>,
 }
 pub fn location(portable: bool) -> io::Result<PathBuf> {
@@ -37,32 +41,45 @@ impl Storage {
         lock.try_lock()
             .map_err(|e| io::Error::other(format!("无法锁定配置文件 {e}")))?;
         let (cfg, recovered) = config::load(&path)?;
-        let (tx, rx) = mpsc::channel();
+        // A slow disk must not retain a whole layout per user action.
+        let (tx, rx) = mpsc::sync_channel(1);
+        let pending = Arc::new(Mutex::new(None));
+        let slot = pending.clone();
         let worker = thread::Builder::new()
             .name("layout-save".into())
             .spawn(move || {
                 let _lock = lock;
                 let mut result = Ok(());
-                while let Ok(mut latest) = rx.recv() {
-                    loop {
-                        match rx.recv_timeout(Duration::from_millis(450)) {
-                            Ok(next) => latest = next,
-                            Err(RecvTimeoutError::Timeout) => break,
-                            Err(RecvTimeoutError::Disconnected) => {
-                                return config::save(&path, &latest);
-                            }
-                        }
+                while rx.recv().is_ok() {
+                    while rx.recv_timeout(Duration::from_millis(450)).is_ok() {}
+                    // Drop the lock before serialization, flushing or renaming.
+                    let latest = slot
+                        .lock()
+                        .map_err(|_| io::Error::other("配置锁失效"))?
+                        .take();
+                    if let Some(cfg) = latest {
+                        result = config::save(&path, &cfg);
                     }
-                    result = config::save(&path, &latest);
                 }
                 result
             })?;
-        Ok((Self { tx, worker }, cfg, recovered))
+        Ok((
+            Self {
+                tx,
+                pending,
+                worker,
+            },
+            cfg,
+            recovered,
+        ))
     }
     pub fn submit(&self, cfg: Config) -> windows::core::Result<()> {
-        self.tx
-            .send(cfg)
-            .map_err(|_| windows::Win32::Foundation::E_FAIL.into())
+        use windows::Win32::Foundation::E_FAIL;
+        *self.pending.lock().map_err(|_| E_FAIL)? = Some(cfg);
+        match self.tx.try_send(()) {
+            Ok(()) | Err(TrySendError::Full(())) => Ok(()),
+            Err(TrySendError::Disconnected(())) => Err(E_FAIL.into()),
+        }
     }
     pub fn finish(self) -> io::Result<()> {
         drop(self.tx);
