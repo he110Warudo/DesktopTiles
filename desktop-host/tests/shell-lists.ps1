@@ -36,19 +36,21 @@ function Read-ShellEntries([IntPtr]$window,[string]$area) {
             }
         }
         foreach($tree in $trees){
+            if(!$tree){continue}
             $nodes=$tree.FindAll([Windows.Automation.TreeScope]::Descendants,[Windows.Automation.Condition]::TrueCondition)
             $count+=$nodes.Count
             foreach($node in $nodes){
                 $label=$node.Current.Name
                 if($label -like '*PhaseZeroNormalWindow*'){$controls++}
-                if($label -like '*DesktopHostProbe*' -or $label -like '*DesktopTiles · 桌面集成验证*'){$probes++}
+                if($label -like '*DesktopHostProbe*' -or $label -like '*DesktopTiles · 桌面集成验证*' -or
+                   ($probeCaption -and $label -like "*$probeCaption*")){$probes++}
             }
         }
         if($controls -or $area -eq 'Taskbar' -or ![Probe]::IsWindowVisible($window)){break}
         Start-Sleep -Milliseconds 150
     }while([DateTime]::UtcNow -lt $deadline)
     $lists[$area]=[ordered]@{Roots=$roots.Count;Nodes=$count;ControlMatches=$controls;ProbeMatches=$probes}
-    if($area -eq 'CtrlAltTab'){Test-Condition ($controls -gt 0) "Missing control in $area"}
+
     Test-Condition ($probes -eq 0) "Found a card in $area"
 }
 $lists['WithProbes']=Get-TaskbarButtonCount
@@ -91,6 +93,7 @@ try{
         Start-Sleep -Milliseconds 250
         $afterSwitch=[Probe]::GetForegroundWindow()
     }
+    Test-Condition ($lists.CtrlAltTab.ControlMatches -gt 0) 'Missing control in CtrlAltTab'
     $lists['RestoredForeground']=($afterSwitch -eq $original)
     $lists['IsControlForeground']=($afterSwitch -eq $control.Handle)
     Test-Condition (![Probe]::IsWindowVisible($switcher) -and [Probe]::ClassOf($afterSwitch) -ne [Probe]::ClassName) 'Switcher stayed visible or activated probe'

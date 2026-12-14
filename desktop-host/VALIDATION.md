@@ -71,7 +71,10 @@
 - [虚拟桌面切换](evidence/phase10/virtual.json) 在当前 Windows 11 上表现为**跨桌面共享**。通过两个临时标记窗口确认桌面 ID 发生变化。初次测试假设切换后卡片会被系统隐藏，该断言失败。复测使用 [IVirtualDesktopManager](https://learn.microsoft.com/en-us/windows/win32/api/shobjidl_core/nf-shobjidl_core-ivirtualdesktopmanager-iswindowoncurrentvirtualdesktop)、DWM 遮蔽状态及屏幕坐标命中交叉检查。原标记窗口不在新桌面，卡片仍属于当前桌面、未被遮蔽，命中结果为原卡片 HWND。它没有变成前台或置顶窗口。确认新桌面没有其他应用窗口后关闭，返回原桌面，原前台、卡片位置和桌面层级均恢复，测试点击成功。不能依赖虚拟桌面隔离卡片名称或内容。
 - [隐藏窗口预检](evidence/phase10/d3d-hidden.json) 通过后，在 2560 × 1440 显示器上运行自建的 D3D11 硬件游戏循环。每次约 1.9 秒，使用双缓冲翻转模型、重力和碰撞更新以及垂直同步。[无边框全屏](evidence/phase10/d3d-windowed.json) 成功呈现 315 帧，[DXGI 全屏](evidence/phase10/d3d-fullscreen.json) 成功呈现 311 帧。[SetFullscreenState](https://learn.microsoft.com/en-us/windows/win32/api/dxgi/nf-dxgi-idxgiswapchain-setfullscreenstate) 返回 S_OK，开始和结束时 GetFullscreenState 均为 TRUE。两次测试都未检测到前台丢失、卡片越过测试窗口或呈现被遮挡。卡片帧计数保持 1。屏幕尺寸和原前台均恢复。持续绘制仅在测试程序内发生。该结果不能证明特定游戏、反作弊组件或驱动的独占扫描输出路径兼容。
 
-Win+M、任务栏显示桌面、普通 Alt+Tab 与最大化窗口的跨版本行为、实际 Explorer 重启、锁屏、睡眠、物理热插拔、分辨率切换及 Windows 10 仍不作兼容性承诺。未通过注入或未公开的 Shell 消息强制维持层级。
+- [任务栏和最大化窗口](evidence/phase10/maximized.json) 在原有 6 个任务栏按钮的会话中启动独立测试卡片，按钮仍为 6 个。加入普通最大化窗口后增至 7 个，关闭对照窗口后恢复为 6 个。普通窗口处于非置顶层且位于卡片上方。卡片具有 TOOLWINDOW 样式，无 APPWINDOW 和 TOPMOST 样式。
+- **任务切换器列表未验证**。[Ctrl+Alt+Tab](evidence/phase10/shell.json) 打开固定切换器后，UI Automation 未找到普通对照窗口，无法据此判断卡片是否缺席。另一次[临时离线 OCR 检查](evidence/phase10/shell-ocr.json)也没有匹配到对照标题。只保存计数，复测脚本仅使用 UI Automation。退出切换器后原前台和卡片层级恢复，测试进程正常退出。没有验证按住 Alt 连续切换。
+
+本次按约定跳过 Win+M。Windows 10 未验证。任务栏显示桌面按钮、实际 Explorer 重启、锁屏、睡眠、物理热插拔及分辨率切换仍待实机测试。未通过注入或未公开的 Shell 消息强制维持层级。
 
 ## 复测
 
@@ -105,4 +108,6 @@ pwsh -NoProfile -File tests/presentation.ps1 -Show
 pwsh -NoProfile -File tests/presentation.ps1 -Show -Exclusive
 pwsh -NoProfile -File tests/virtual.ps1 -CreateTemporaryDesktop
 pwsh -NoProfile -File tests/displays.ps1 -WinD
+# 仅检查任务栏和最大化窗口时省略 -ShellLists。缺少对照窗口会返回失败。
+pwsh -NoProfile -File tests/release-shell.ps1 -ShellLists
 ```
